@@ -103,13 +103,13 @@ const box = (kind: Prop['kind'], x: number, z: number, size: V3, lift = 0, o: Pa
     PROPS.push({ kind: 'plank', shape: 'box', size: [Math.hypot(z1 - z0, y1 - y0) / 2, 0.2, 6], pos: [-95, (y0 + y1) / 2 - 0.2, (z0 + z1) / 2], yaw: -Math.PI / 2, pitch: Math.atan2(y1 - y0, z1 - z0) });
   plank(from - long, groundAt(-95, from - long) + 0.05, from, top); plank(from, top, to, top); plank(to, top, to + long, groundAt(-95, to + long) + 0.05);
 }
-for (let row = 0; row < 4; row++) for (let i = 0; i < 4 - row; i++) box('crate', 70, 34 + (i - (3 - row) / 2) * 2.1, [1, 1, 1], row * 2, { mass: 1.2 });
+for (let row = 0; row < 4; row++) for (let i = 0; i < 4 - row; i++) box('crate', 70, 34 + (i - (3 - row) / 2) * 2.1, [1, 1, 1], row * 2, { mass: 2.4 });
 for (let s = 0; s < 5; s++) box('stone', 38 + s * 2.4, -34, [1.2 + (s === 4 ? 2 : 0), 1.5, 4], -2.45 + s * 0.55);
 for (let r = 0; r < 4; r++) for (let i = 0; i <= r; i++) {
   const x = -52 - r * 1.9, z = 22 + (i - r / 2) * 2.1;
-  PROPS.push({ kind: 'pin', shape: 'cyl', size: [0.5, 1.4, 0], pos: [x, groundAt(x, z) + 1.42, z], mass: 0.8 });
+  PROPS.push({ kind: 'pin', shape: 'cyl', size: [0.5, 1.4, 0], pos: [x, groundAt(x, z) + 1.42, z], mass: 1.4 });
 }
-PROPS.push({ kind: 'ball', shape: 'ball', size: [2, 0, 0], pos: [-34, groundAt(-34, 22) + 2, 22], mass: 3 });
+PROPS.push({ kind: 'ball', shape: 'ball', size: [2, 0, 0], pos: [-34, groundAt(-34, 22) + 2, 22], mass: 4 });
 // Goal posts for the ball
 for (const s of [-1, 1]) PROPS.push({ kind: 'post', shape: 'cyl', size: [0.25, 2.6, 0], pos: [-26, groundAt(-26, -18 + s * 5) + 2.4, -18 + s * 5] });
 export const GOAL = { x: -26, z: -18, half: 5 };

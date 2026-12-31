@@ -6,7 +6,7 @@ import { portraits } from './portraits.ts';
 import { clockText } from './course.ts';
 import type { Category } from './parts.ts';
 import { KITS, kitOf } from './kits.ts';
-import { GEAR_NAMES, PALETTE, PARTS, PART_LIST } from './parts.ts';
+import { GEAR_NAMES, PALETTE, PARTS, PART_LIST, sizesOf, toothed } from './parts.ts';
 
 type Child = Node | string | null | undefined | false;
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Child[]): HTMLElementTagNameMap[K] {
@@ -14,9 +14,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<s
   for (const [k, v] of Object.entries(props)) if (v !== undefined && v !== false) { if (k in e) (e as unknown as Record<string, unknown>)[k] = v; else e.setAttribute(k, String(v)); }
   e.append(...kids.filter((k): k is Node | string => !!k)); return e;
 }
-export const CATS: [Category, string][] = [['frame', 'Frame'], ['power', 'Engines'], ['drive', 'Shafts & gears'], ['chain', 'Chains'], ['joint', 'Joints'], ['motion', 'Wheels & motion'], ['kit', 'Kits']];
-/** What a tray holds, in order. */
-export const trayOf = (cat: Category): { id: string; name: string; desc: string }[] => (cat === 'kit' ? KITS : PART_LIST.filter(p => p.cat === cat));
+export const CATS: [Category, string][] = [['frame', 'Frame'], ['power', 'Engines'], ['drive', 'Shafts & gears'], ['joint', 'Joints'], ['motion', 'Wheels & motion'], ['kit', 'Kits']];
+/** What a tray holds, in order. `also` are old parts to offer just now, first in the row. */
+export const trayOf = (cat: Category, also: string[] = []): { id: string; name: string; desc: string }[] => (cat === 'kit' ? KITS : [...PART_LIST.filter(p => p.cat === cat && also.includes(p.id)), ...PART_LIST.filter(p => p.cat === cat && !p.old)]);
 const CHANNELS: [Channel, string][] = [['drive', 'W / S'], ['a', 'R / F'], ['b', 'T / G'], ['c', 'Y / H'], ['on', 'Always on']];
 const SPINS: [Spin, string][] = [['auto', 'Auto'], ['cw', 'One way'], ['ccw', 'Other way']];
 const SHOW = EXAMPLES.filter(e => e.show), STARTERS = EXAMPLES.filter(e => !e.show);
@@ -24,7 +24,7 @@ const COLOR_NAMES = ['Red', 'Yellow', 'Green', 'Blue', 'Cream', 'Charcoal', 'Ora
 
 export interface Hooks {
   pickTool(id: string | null): void; category(c: Category): void; color(c: number): void; mirror(): void; test(): void; undo(): void; redo(): void;
-  drive(): void; rename(n: string): void; edit(change: Partial<Pick<Part, 'color' | 'channel' | 'spin' | 'tune'>>): void; remove(): void; carry(move: boolean): void; focusNote(): void;
+  drive(): void; rename(n: string): void; edit(change: Partial<Pick<Part, 'color' | 'channel' | 'spin' | 'tune'>>): void; remove(): void; carry(move: boolean): void; lengthen(by: number): void; size(id: string): void; focusNote(): void;
   clear(): void; save(as?: string): boolean; open(json: string): void; removeSave(name: string): void; saves(): Record<string, string>; share(): string; unshare(code: string): void;
   sound(): boolean; dusk(): void; found(): { cogs: { hint: string; done: boolean }[]; feats: { name: string; hint: string; done: boolean }[]; laps: { name: string; time: number; mine: boolean }[]; idea: { name: string; text: string } | null; errands: { name: string; done: boolean }[] }; again(): void; follow(name: string, json: string): void;
 }
@@ -61,13 +61,13 @@ export class UI {
     host.append(this.root);
   }
 
-  tools(cat: Category, tool: string | null, color: number) {
+  tools(cat: Category, tool: string | null, color: number, also: string[] = []) {
     this.tabs.replaceChildren(...CATS.map(([c, l]) => h('button', { className: c === cat ? 'on' : '', onclick: () => this.k.category(c) }, l)), h('div', { className: 'fill' }), this.sw);
     [...this.sw.children].forEach((e, i) => e.classList.toggle('on', i === color));
-    this.bin.replaceChildren(...trayOf(cat).map((p, i) => h('button', { className: `part${p.id === tool ? ' on' : ''}`, title: p.desc, onclick: () => this.k.pickTool(p.id === tool ? null : p.id) },
+    this.bin.replaceChildren(...trayOf(cat, also).map((p, i) => h('button', { className: `part${p.id === tool ? ' on' : ''}`, title: p.desc, onclick: () => this.k.pickTool(p.id === tool ? null : p.id) },
       h('i', {}, i < 9 ? String(i + 1) : ''), h('img', { src: this.thumbs[p.id], alt: '' }), p.name)));
     const kit = tool ? kitOf(tool) : undefined, def = tool ? PARTS[tool] : null, keys = h('span', { className: 'keys' });
-    for (const [key, what] of kit ? [['R', 'turn'], ['Esc', 'put down']] : def ? [...(def.layer === 'link' ? [] : [['R', 'rotate']]), ...(def.stretch ? [['Q E', 'length']] : []), ['X', 'remove'], ['Esc', 'put down']] : [['G', 'move'], ['F', 'copy'], ['X', 'remove'], ['Tab', 'next tray']]) keys.append(h('kbd', {}, key), ` ${what}  `);
+    for (const [key, what] of kit ? [['R', 'turn'], ['Esc', 'put down']] : def ? [...(def.layer === 'link' ? [] : [['R', 'rotate']]), ...(def.stretch ? [['Q E', 'length']] : sizesOf(def.id).length ? [['Q E', 'size']] : []), ['X', 'remove'], ['Esc', 'put down']] : [['G', 'move'], ['F', 'copy'], ['Q E', 'size'], ['X', 'remove'], ['Tab', 'next tray']]) keys.append(h('kbd', {}, key), ` ${what}  `);
     this.blurb.classList.toggle('tall', cat === 'kit'); this.blurb.replaceChildren(h('span', {}, kit ? kit.desc : def ? def.desc : cat === 'kit' ? 'Small groups of ordinary parts, placed with one click. Take them apart and change them as you like.' : 'Pick a part to place it, or click a part on the bench to adjust it.'), keys);
   }
   bench(name: string, mirror: boolean, test: boolean, canUndo = false, canRedo = false) {
@@ -103,6 +103,8 @@ export class UI {
     if (def.channels) kids.push(...pickRow(def.clutch ? 'Key' : 'Controls', def.channels.map((c): [Channel, string] => [c, KEY_NAMES[c]]), p.channel, channel => this.k.edit({ channel })));
     if (def.tune) kids.push(...pickRow(def.tune.label, def.tune.names.map((n, i): [string, string] => [String(i), n]), String(p.tune), t => this.k.edit({ tune: +t })));
     if (def.joint === 'servo') kids.push(...pickRow<Spin>('Direction', [['auto', 'Auto'], ['ccw', 'Flipped']], p.spin === 'ccw' ? 'ccw' : 'auto', spin => this.k.edit({ spin })), h('p', { style: 'margin:7px 0 0' }, 'Auto works out which way is left, or up.'));
+    if (def.stretch) kids.push(h('div', { className: 'lab' }, `Length: ${p.n}`), h('div', { className: 'row' }, h('button', { className: 'btn', title: 'One stud shorter (Q)', disabled: p.n <= def.stretch.min, onclick: () => this.k.lengthen(-1) }, 'Shorter'), h('button', { className: 'btn', title: 'One stud longer (E)', disabled: p.n >= def.stretch.max, onclick: () => this.k.lengthen(1) }, 'Longer')));
+    const sizes = sizesOf(def.id); if (sizes.length) kids.push(...pickRow('Size (Q and E)', sizes.map((id): [string, string] => [id, `${toothed(id)}T`]), p.id, id => { if (id !== p.id) this.k.size(id); }));
     if (def.paint) kids.push(h('div', { className: 'lab' }, 'Pick a colour below to repaint it.'));
     kids.push(h('div', { className: 'row', style: 'margin-top:11px' }, ...(def.layer === 'link' ? [] : [h('button', { className: 'btn', title: 'Pick it up (G)', onclick: () => this.k.carry(true) }, 'Move'), h('button', { className: 'btn', title: 'Take another one like it (F)', onclick: () => this.k.carry(false) }, 'Copy')]), h('button', { className: 'btn', title: 'Take it off (X)', onclick: () => this.k.remove() }, 'Remove')));
     this.side.replaceChildren(...kids.filter((k): k is Node => !!k));
@@ -150,9 +152,9 @@ export class UI {
     portraits(wanted);
   }
   help() {
-    const rows: [string, string][] = [['Click', 'Place a part. Drag to stretch beams and axles'], ['Right-click', 'Remove the part under the cursor (or press X)'], ['Drag', 'Look around: right-drag anywhere, or left-drag on empty space'], ['Scroll', 'Zoom'], ['W A S D', 'Move the view on the bench'], ['R', 'Rotate the part in your hand'], ['G  F', 'Move or copy the part under the cursor'], ['1 to 9', 'Pick from the tray. Tab switches trays'], ['M  Z  N', 'Mirror, spin test, time of day'], ['Space', 'Take the machine out, or bring it back'], ['P', 'Save a picture'], ['C', 'Out in the meadow: pick up or let go with a magnet'], ['V', 'Out in the meadow: join or open a clutch (X and Z too, if you choose them)'], ['Controller', 'Triggers drive, left stick steers, right stick looks around, D-pad works arms. A magnet, B handbrake, X set down upright, Y next errand. Bumpers shift, press a stick for the clutch, Start goes out and back']];
+    const rows: [string, string][] = [['Click', 'Place a part. Drag to stretch beams and axles'], ['Right-click', 'Remove the part under the cursor (or press X)'], ['Drag', 'Look around: right-drag anywhere, or left-drag on empty space'], ['Scroll', 'Zoom'], ['W A S D', 'Move the view on the bench'], ['R', 'Rotate the part in your hand'], ['G  F', 'Move or copy the part under the cursor'], ['Q  E', 'Make a beam, axle or panel shorter or longer, or a gear smaller or bigger, in your hand or under the cursor'], ['1 to 9', 'Pick from the tray. Tab switches trays'], ['M  Z  N', 'Mirror, spin test, time of day'], ['Space', 'Take the machine out, or bring it back'], ['P', 'Save a picture'], ['C', 'Out in the meadow: pick up or let go with a magnet'], ['V', 'Out in the meadow: join or open a clutch (X and Z too, if you choose them)'], ['Controller', 'Triggers drive, left stick steers, right stick looks around, D-pad works arms. A magnet, B handbrake, X set down upright, Y next errand. Bumpers shift, press a stick for the clutch, Start goes out and back']];
     this.modal('How it works', h('p', {}, 'New here? Open the Garage and choose “Build it step by step” on any machine.'), h('p', {}, 'Engines have a shaft at each end. Whatever touches a shaft end-to-end turns with it. Axles run through beam holes, gears and wheels thread onto axles, and gears mesh when their rims touch.'),
-      h('p', {}, 'Shafts too far apart for gears? Pick the chain, click one shaft, then click the other. Both ends turn the same way.'),
+      h('p', {}, 'Gears that do not reach each other? Pick the chain, click one gear or shaft, then click the other. Both ends turn the same way. Click a gear to change its size, chained or not.'),
       h('p', {}, 'To make suspension, put a wheel on an arm, the arm on a hinge, and a shock absorber between the arm and the frame. A servo at the end of the arm steers it.'),
       h('p', {}, 'A small gear driving a big one gives less speed and more torque. If a car will not climb, gear it down. If it is too slow, gear it up.'),
       h('p', {}, 'Wings lift once they move fast enough. Put flaps at the tail and the wingtips and they steer by themselves: R and F climb and dive, A and D bank. Let go to level out and glide down.'),

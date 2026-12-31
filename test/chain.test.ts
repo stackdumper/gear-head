@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PartSpec } from '../src/build.ts';
-import { Build, liftNeeded, mirrored, spec } from '../src/build.ts';
-import { chainRadius, gripAt, loop, mirrorChain, proposeChain } from '../src/chain.ts';
+import { Build, liftNeeded, meshes, mirrored, spec } from '../src/build.ts';
+import { chainEnds, chainRadius, gripAt, loop, mirrorChain, pitchOf, proposeChain, teethOf } from '../src/chain.ts';
+import { chainTurn } from '../src/chainview.ts';
+import { alignTeeth } from '../src/meshes.ts';
+import { sizesOf } from '../src/parts.ts';
+import { trayOf } from '../src/ui.ts';
 import { Drive, compile } from '../src/drivetrain.ts';
 import { face } from '../src/examples.ts';
 import type { V3 } from '../src/math.ts';
@@ -67,7 +71,7 @@ test('undo, redo, remove, save and mirror all know about chains', () => {
 });
 test('broken chains are not loaded; machines from before chains still are', () => {
   const ok = make(spec('sprocket8', [0, 5, 0], z), spec('sprocket8', [5, 5, 0], z), link([0, 5, 0], [5, 0, 0])).serialize(), b = new Build(); b.load(ok);
-  for (const [from, to] of [['5,0,0]]', ']]'], ['5,0,0]]', '4,0,0]]'], ['5,0,0]]', '0,0,0]]'], ['5,0,0]]', '5,0,1]]'], ['5,0,0]]', '5,0.5,0]]'], ['5,0,0]]', '"5",0,0]]'], ['5,0,0]]', 'null,0,0]]'], ['5,0,0]]', '1e9,0,0]]'], ['["sprocket8",5', '["gear8",5']]) {
+  for (const [from, to] of [['5,0,0]]', ']]'], ['5,0,0]]', '4,0,0]]'], ['5,0,0]]', '0,0,0]]'], ['5,0,0]]', '5,0,1]]'], ['5,0,0]]', '5,0.5,0]]'], ['5,0,0]]', '"5",0,0]]'], ['5,0,0]]', 'null,0,0]]'], ['5,0,0]]', '1e9,0,0]]'], ['["sprocket8",5', '["bevel16",5']]) {
     const bad = ok.replace(from, to).replace(',]]', ']]'); assert.notEqual(bad, ok); assert.throws(() => b.load(bad), /Not a Gearhead machine/, bad); assert.equal(b.serialize(), ok);
   }
   const old = '{"v":1,"name":"Old","parts":[["beam",0,0,0,0,5,2,"drive","auto"],["emotor",0,1,0,0,1,0,"a","cw"]]}'; b.load(old); assert.equal(b.serialize(), old);
@@ -114,6 +118,42 @@ test('chain examples run', () => {
   const m = s.m, c = m.chains[0], w = s.sim.drive!.speeds(); near(w[m.shaft(c.a.uid, 0)] * 8, w[m.shaft(c.b.uid, 0)] * 24, 1e-6); assert.ok(Math.abs(w[m.shaft(c.b.uid, 0)]) > 3);
   const mill = start('Tall Mill'); mill.run(2); const a = mill.sim.joints[0].value; mill.run(2);
   near(Math.abs(mill.sim.joints[0].value - a) / 2, mill.sim.engines[0].speed / 24, 0.06);
+});
+test('ordinary gears carry chains, with links that fit their teeth', () => {
+  const run = link([0, 5, 0], [7, 2, 0]);
+  for (const [p, q] of [['gear8', 'gear24'], ['gear8', 'sprocket24'], ['sprocket8', 'gear24']]) { const b = make(spec(p, [0, 5, 0], z), spec(q, [7, 7, 0], z), run); near(ratio(b, 0, 1), 1 / 3); assert.equal(chainEnds(run, b.parts)!.length, 2); }
+  near(chainRadius(16, pitchOf([{ id: 'gear8' }, { id: 'sprocket8' }])), 1); near(chainRadius(16, pitchOf([{ id: 'sprocket8' }, { id: 'sprocket24' }])), chainRadius(16));
+  const both = make(spec('gear8', [0, 5, 0], z), spec('gear24', [2, 5, 0], z), spec('gear8', [8, 5, 0], z), link([2, 5, 0], [6, 0, 0])); near(ratio(both, 0, 1), -1 / 3); near(ratio(both, 0, 2), -1); // meshed the other way, chained the same way
+  assert.match(make(spec('gear8', [0, 5, 0], z), spec('gear24', [2, 5, 0], z)).blocked(link([0, 5, 0], [2, 0, 0]))!, /already turn each other/);
+  const close = make(spec('gear16', [0, 5, 0], z), spec('gear8', [2, 5, 0], z), link([0, 5, 0], [2, 0, 0])); near(ratio(close, 1, 0), 0.5); // a pair that can never mesh
+});
+test('gears that a chain brings along never catch on the gears around them', () => {
+  // On these shafts 16T would mesh with 16T, and the free gear beside the second shaft would catch an 8T or a 16T.
+  const shafts = make(spec('beam', [-3, 5, 0], x, { n: 12 }), spec('axle', [0, 5, -1], z, { n: 3 }), spec('axle', [2, 5, -1], z, { n: 3 })), on = (b: Build, i: number) => ({ uid: b.parts[i].uid, shaft: 0, near: 1 });
+  const hit = (b: Build, i: number) => ({ part: b.parts[i], cell: [2, 5, 1] as V3, point: [2, 5, 1.4] as V3, normal: [0, 0, 1] as V3, rim: false, t: 1 });
+  const r = proposeChain(shafts, on(shafts, 1), hit(shafts, 2)); assert.equal(r.why, null); assert.deepEqual(r.parts.map(p => p.id), ['gear8', 'gear8', 'chain']); shafts.place(r.parts); near(ratio(shafts, 1, 2), 1);
+  const b = make(spec('beam', [-3, 5, 0], x, { n: 12 }), spec('axle', [0, 5, -1], z, { n: 3 }), spec('axle', [6, 5, -1], z, { n: 3 }), spec('gear16', [8, 5, 1], z)), h = { ...hit(b, 2), cell: [6, 5, 1] as V3, point: [6, 5, 1.4] as V3 };
+  const s = proposeChain(b, on(b, 1), h); assert.equal(s.why, null); for (const p of s.parts) assert.ok(!meshes(p, b.parts[3]), JSON.stringify(s.parts));
+  const meshed = make(spec('emotor', [0, 5, -3], z), spec('axle', [0, 5, -1], z, { n: 3 }), spec('axle', [2, 5, -1], z, { n: 3 }), spec('gear8', [0, 5, 1], z), spec('gear24', [2, 5, 1], z)); assert.match(proposeChain(meshed, on(meshed, 1), hit(meshed, 2)).say, /already drive each other/);
+});
+test('a gear changes size where it stands, with its chain, in one undo step', () => {
+  const run = link([0, 5, 0], [6, 0, 0]), b = make(spec('gear8', [0, 5, 0], z), spec('gear16', [6, 5, 0], z), run), before = b.serialize(), uid = b.parts[1].uid;
+  assert.equal(b.regear([uid], 'gear40'), null); assert.equal(b.parts.length, 3); assert.equal(b.parts[1].uid, uid); near(ratio(b, 0, 1), 1 / 5); b.undo(); assert.equal(b.serialize(), before); b.redo(); near(ratio(b, 0, 1), 1 / 5);
+  const c = make(spec('gear8', [0, 5, 0], z), spec('gear8', [6, 5, 0], z), run, spec('beam', [6, 7, 0], x, { n: 1 })), now = c.serialize(); assert.equal(c.regear([c.parts[1].uid], 'gear16'), null); c.undo();
+  assert.match(c.regear([c.parts[1].uid], 'gear40')!, /room/); assert.equal(c.serialize(), now); assert.match(c.regear([c.parts[3].uid], 'gear16')!, /one size/); assert.match(c.regear([c.parts[1].uid], 'sprocket16')!, /one size/);
+  const d = make(spec('gear8', [0, 5, 0], z), spec('gear8', [5, 5, 0], z), link([0, 5, 0], [5, 0, 0])); assert.match(d.regear(d.parts.slice(0, 2).map(p => p.uid), 'gear40')!, /room|close|turn each other/); assert.equal(d.parts.length, 3);
+  const old = make(spec('sprocket8', [0, 5, 0], z), spec('sprocket24', [6, 5, 0], z), run); assert.equal(old.regear([old.parts[0].uid], 'sprocket16'), null); near(ratio(old, 0, 1), 2 / 3);
+  assert.deepEqual(sizesOf('gear16'), ['gear8', 'gear16', 'gear24', 'gear40']); assert.deepEqual(sizesOf('bevel16'), []); assert.deepEqual(sizesOf('beam'), []);
+});
+test('teeth sit between the links at both ends, also when a gear in the train meshes as well', () => {
+  const b = make(spec('gear24', [0, 5, 0], z), spec('gear8', [-2, 5, 0], face('-z')), spec('gear16', [7, 6, 0], z), spec('gear16', [9, 6, 0], z), link([7, 6, 0], [-7, -1, 0])), m = compile(b.parts), phase = alignTeeth(b.parts, m.chains), c = m.chains[0];
+  assert.equal(phase.size, 4); const back = chainTurn(c.b, c.a, phase.get(c.b.uid)!), step = Math.PI * 2 / teethOf(c.a), off = (back - phase.get(c.a.uid)!) / step; near(off, Math.round(off), 0.08); // seen from the other end the chain fits just as well
+  const meshed = alignTeeth(b.parts.slice(0, 2)), two = (q: Map<number, number>) => q.get(b.parts[1].uid)! * 8 - q.get(b.parts[0].uid)! * 24 * 1; const turns = (two(phase) - two(meshed)) / (Math.PI * 2); near(turns, Math.round(turns), 1e-6); // 8T and 24T still in each other's gaps
+});
+test('the motorbike drives as well with ordinary gears, and the tray offers only those', () => {
+  const s = start('First Motorbike', b => { b.load(b.serialize().replaceAll('"sprocket', '"gear')); }); assert.equal(s.b.parts.filter(p => p.id.startsWith('sprocket')).length, 0); assert.deepEqual(s.m.notes, []);
+  s.run(3); s.run(3, { drive: 1 }); assert.ok(s.main().p[0] > 8, `went ${s.main().p[0]}`);
+  assert.ok(!trayOf('drive').some(p => p.id.startsWith('sprocket'))); assert.ok(trayOf('drive').some(p => p.id === 'chain')); assert.equal(trayOf('drive', ['sprocket8'])[0].id, 'sprocket8');
 });
 test('motorbike steers and stays up', () => {
   const s = start('First Motorbike'); s.run(3); s.run(2, { drive: 1 }); s.run(2, { drive: 0.6, steer: 1 });

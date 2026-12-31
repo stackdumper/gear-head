@@ -7,7 +7,7 @@ export interface Best { time: number; /** where the machine was, every STEP seco
 export type Records = Record<string, Best>;
 export const STEP = 0.25, KEPT = 16;
 /** Times to beat, driven round the lane by a careful duck. */
-export const PAR: [string, number][] = [['First Buggy', 76], ['First Motorbike', 54], ['Sunday Roadster', 43]];
+export const PAR: [string, number][] = [['First Buggy', 78], ['First Motorbike', 54], ['Sunday Roadster', 43]];
 
 /** Notes down where a lap went. */
 export class Tracker {

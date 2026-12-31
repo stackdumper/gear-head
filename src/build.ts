@@ -1,9 +1,9 @@
 import type { V3 } from './math.ts';
 import { ROTS, add, apply, axisOf, key, mul, signOf } from './math.ts';
 import type { PartDef } from './parts.ts';
-import { PARTS, cellsOf, mirrorRot } from './parts.ts';
+import { PARTS, called, cellsOf, mirrorRot, sizesOf } from './parts.ts';
 import { meshesAcross, tangled } from './angled.ts';
-import { chainBlocked, chainEnds, hitsChain, isChain } from './chain.ts';
+import { chainBlocked, chainEnds, chainOn, hitsChain, isChain } from './chain.ts';
 import { hitsShock, isShock, shockBlocked, shockEnds } from './shock.ts';
 
 /** `steer` is for servos; `v`, `x` and `z` are single keys, for clutches. */
@@ -23,6 +23,8 @@ export type PartSpec = Omit<Part, 'uid'>;
 export const BOUNDS = { x: 14, z: 11, y: 16 };
 
 export const defOf = (p: { id: string }): PartDef => PARTS[p.id];
+/** Which way a propeller pushes when it turns forwards about its axle. */
+export const bladesOf = (p: { tune?: number }) => (p.tune ? -1 : 1);
 export const dirOf = (p: PartSpec): V3 => ROTS[p.rot][0];
 export const cells = (p: PartSpec): V3[] => p.to ? [p.pos, add(p.pos, p.to)] : cellsOf(defOf(p), p.n).map(c => add(p.pos, apply(ROTS[p.rot], c)));
 export const discRadius = (d: PartDef) => d.gear?.r ?? d.sprocket?.r ?? d.wheel?.r ?? d.prop?.r ?? 0;
@@ -67,7 +69,7 @@ export class Build {
         const a = this.axle.get(k);
         if (a && defOf(a).bends) return 'A universal joint needs that spot free to bend in';
         if (a && !bearing(p, a)) return def.id === 'beam' ? 'An axle needs to cross the beam, not run along it' : 'An axle is in the way';
-        for (const s of this.spinning()) if (discHitsCell(s, c)) return `The ${defOf(s).name.toLowerCase()} needs room to turn`;
+        for (const s of this.spinning()) if (discHitsCell(s, c)) return `The ${called(s.id)} needs room to turn`;
       }
       return null;
     }
@@ -77,20 +79,19 @@ export class Build {
         if (this.axle.has(k)) return 'There is already an axle there';
         const s = this.solid.get(k);
         if (s && def.bends) return 'It has to bend, so it cannot go inside another part. Put it just beside';
-        if (s && !bearing(s, p)) return s.id === 'beam' ? 'Axles go across beams, not along them' : `The ${defOf(s).name.toLowerCase()} is in the way`;
-        for (const g of this.spinning()) if (discHitsAxle(g, c, ax) || (def.bends && key(g.pos) === k)) return `The ${defOf(g).name.toLowerCase()} is in the way`;
+        if (s && !bearing(s, p)) return s.id === 'beam' ? 'Axles go across beams, not along them' : `The ${called(s.id)} is in the way`;
+        for (const g of this.spinning()) if (discHitsAxle(g, c, ax) || (def.bends && key(g.pos) === k)) return `The ${called(g.id)} is in the way`;
       }
       return null;
     }
     const c = cs[0];
     if (this.spin.has(key(c))) return 'Something is already on that spot';
-    for (const k of this.solid.keys()) if (discHitsCell(p, parse(k))) return `Not enough room for the ${def.name.toLowerCase()} to turn`;
+    for (const k of this.solid.keys()) if (discHitsCell(p, parse(k))) return `Not enough room for the ${called(def.id)} to turn`;
     if (defOf(this.axle.get(key(c)) ?? p).bends) return 'Nothing can sit on a universal joint. Use the axle next to it';
     for (const [k, a] of this.axle) if (discHitsAxle(p, parse(k), axisOf(dirOf(a)))) return 'An axle is in the way';
     for (const s of this.spinning()) { const why = tangled(p, s); if (why) return why; }
     for (const s of this.spinning()) if (discsHit(p, s) && !meshesAcross(p, s)) {
-      const g = defOf(s).gear;
-      return def.gear && g ? 'These gears are too close to mesh' : `Too close to the ${defOf(s).name.toLowerCase()}`;
+      return `Too close to the ${called(s.id)}. Give them more room`;
     }
     return null;
   }
@@ -107,6 +108,12 @@ export class Build {
     for (const s of specs) { why = this.blocked(s); if (why) break; this.parts.push({ ...s, uid: -1 }); this.index(); }
     this.parts = parts; this.index(); this.version = version;
     return why;
+  }
+
+  /** Ask something of the machine as it would be without these parts. */
+  without<T>(uids: number[], ask: () => T): T {
+    const { parts, version } = this; this.parts = parts.filter(p => !uids.includes(p.uid)); this.index();
+    try { return ask(); } finally { this.parts = parts; this.index(); this.version = version; }
   }
 
   /** Adds everything that fits, as one undo step. */
@@ -132,7 +139,30 @@ export class Build {
   edit(uid: number | number[], change: Partial<Pick<Part, 'color' | 'channel' | 'spin' | 'tune'>>) {
     const list = this.parts.filter(q => [uid].flat().includes(q.uid));
     if (!list.length) return;
-    this.remember(); for (const p of list) Object.assign(p, change); this.version++;
+    this.remember(); const first = [uid].flat()[0];
+    // The other one of a mirrored pair of propellers keeps blades that mirror this one's.
+    for (const p of list) Object.assign(p, change, defOf(p).prop && change.tune !== undefined && p.uid !== first ? { tune: 1 - change.tune } : {}); this.version++;
+  }
+  /** Make stretched parts longer or shorter at one end. Returns why not, or null when it is done. */
+  resize(list: { uid: number; end: 1 | -1 }[], by: number): string | null {
+    const next = new Map<number, PartSpec>();
+    for (const { uid, end } of list) {
+      const p = this.parts.find(q => q.uid === uid), s = p && defOf(p).stretch; if (!p || !s) return 'That part has only one length';
+      if (p.n + by < s.min) return 'It cannot be any shorter'; if (p.n + by > s.max) return `${s.max} is the longest there is`;
+      next.set(uid, { ...p, n: p.n + by, pos: end > 0 ? p.pos : add(p.pos, mul(dirOf(p), -by)) });
+    }
+    const { parts, version } = this; this.parts = parts.filter(p => !next.has(p.uid)); this.index(); const why = this.trial([...next.values()]); this.parts = parts; this.index(); this.version = version; if (why) return why;
+    const after = parts.map(p => ({ ...p, ...next.get(p.uid) }));
+    if (after.some(p => isChain(p) && !chainEnds(p, after) || isShock(p) && !shockEnds(p, after))) return 'Something is fastened to that end';
+    this.remember(); this.parts = after; this.index(); return null;
+  }
+  /** Swap gears for another size where they stand, keeping their chains. Returns why not, or null when it is done. */
+  regear(uids: number[], id: string): string | null {
+    const old = this.parts.filter(p => uids.includes(p.uid)), next = old.map(p => ({ ...p, id }));
+    if (!old.length || !old.every(p => sizesOf(p.id).includes(id))) return 'That part has only one size';
+    const chains = this.parts.filter(c => old.some(p => chainOn([c], p)));
+    const why = this.without([...uids, ...chains.map(c => c.uid)], () => this.trial([...next, ...chains])); if (why) return why;
+    this.remember(); this.parts = this.parts.map(p => next.find(q => q.uid === p.uid) ?? p); this.index(); return null;
   }
   clear() { if (this.parts.length) { this.remember(); this.parts = []; this.index(); } this.era = ++this.eras; }
 
@@ -171,7 +201,7 @@ export class Build {
         channel: ((def.channels ?? ['drive', 'a', 'b', 'c', 'on']).includes(r[7] as Channel) ? r[7] : def.channels?.[0] ?? 'drive') as Channel,
         spin: (['auto', 'cw', 'ccw'].includes(r[8] as string) ? r[8] : 'auto') as Spin,
         ...(def.layer === 'link' ? { to: [int(r[9], -40, 40), int(r[10], -40, 40), int(r[11], -40, 40)] as V3 } : {}),
-        ...(def.tune ? { tune: int(r[def.layer === 'link' ? 12 : 9], 0, def.tune.names.length - 1) } : {}),
+        ...(def.tune ? { tune: def.prop && r[9] === undefined ? 0 : int(r[def.layer === 'link' ? 12 : 9], 0, def.tune.names.length - 1) } : {}),
       };
     });
     if (parts.some(p => (isChain(p) && !chainEnds(p, parts)) || (isShock(p) && !shockEnds(p, parts)))) throw new Error('Not a Gearhead machine');
@@ -184,6 +214,7 @@ export class Build {
 export const mirrored = (p: PartSpec): PartSpec => {
   const rot = mirrorRot(defOf(p), p.rot);
   const m: PartSpec = { ...p, rot, pos: [p.pos[0], p.pos[1], -p.pos[2]], ...(p.to ? { to: [p.to[0], p.to[1], -p.to[2] + 0] as V3 } : {}) };
+  if (defOf(p).prop) m.tune = p.tune ? 0 : 1;
   // A stretched part may have flipped direction, so line its cells up with the reflection.
   const want = new Set(cells(p).map(c => key([c[0], c[1], -c[2]])));
   const have = cells(m);

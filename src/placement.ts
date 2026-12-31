@@ -66,6 +66,13 @@ export function pick(build: Build, ray: Ray, floor = true): Hit | null {
   return best;
 }
 
+/** Every step across the grid that is this long, at right angles to an axle. */
+export function besideOffsets(d: number, a: number): V3[] {
+  const spots: V3[] = [], [i, j] = [0, 1, 2].filter(k => k !== a);
+  for (let u = -5; u <= 5; u++) for (let v = -5; v <= 5; v++) if (Math.abs(Math.hypot(u, v) - d) < 0.06) { const s: V3 = [0, 0, 0]; s[i] = u; s[j] = v; spots.push(s); }
+  return spots;
+}
+
 /** Where would this tool put its part, given what the cursor is touching? */
 export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; why: string | null } {
   const def = PARTS[tool.id], list = orientations(def), other = hit.part ? defOf(hit.part) : null, n = def.stretch ? tool.n : 1;
@@ -85,9 +92,7 @@ export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; w
       if (hit.rim || far > Math.max(0.35, other.gear.r * 0.5)) {
         const d = def.gear.r + other.gear.r, rot = list[along(dirOf(g))];
         // Usually straight out from the rim, but a 3-4-5 triangle lets big gears sit diagonally as well.
-        const spots: V3[] = [];
-        const [i, j] = [0, 1, 2].filter(k => k !== a);
-        for (let u = -5; u <= 5; u++) for (let v = -5; v <= 5; v++) if (Math.abs(Math.hypot(u, v) - d) < 0.06) { const s: V3 = [0, 0, 0]; s[i] = u; s[j] = v; spots.push(s); }
+        const spots = besideOffsets(d, a);
         if (!spots.length) { const p = make(add(g.pos, mul(dominant(off), Math.ceil(d))), 0); p.rot = rot; return done(p, `${def.name}s and ${other.name}s never line up on the grid. 16s mesh with 16s; 8, 24 and 40 mesh together`); }
         spots.sort((p, q) => dot(q, off) / Math.hypot(...q) - dot(p, off) / Math.hypot(...p));
         return done({ ...make(add(g.pos, spots[0]), 0), rot });
@@ -109,8 +114,10 @@ export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; w
     if (!hit.part) d = [0, 0, 1];
     if (hit.rim) d = dirOf(hit.part!);
     const p = make(start, along(d)), dir = dirOf(p);
-    if (axisOf(dir) === axisOf(d) && !eq(dir, d)) p.pos = add(p.pos, mul(dir, -(n - 1)));
-    return done(p);
+    const flip = axisOf(dir) === axisOf(d) && !eq(dir, d), long = (k: number): PartSpec => ({ ...p, n: k, pos: flip ? add(p.pos, mul(dir, -(k - 1))) : p.pos });
+    // Something in the way further along: as long as fits, so that it closes the gap between two shafts.
+    for (let k = n; k > 0; k--) if (!build.blocked(long(k))) return done(long(k));
+    return done(long(n));
   }
   // Solid parts.
   if (def.clutch && other?.layer === 'axle' && axisOf(hit.normal) !== axisOf(dirOf(hit.part!))) return done(make(hit.cell, along(dirOf(hit.part!))), 'A clutch goes at the end of a shaft, with the next one on its other side');
@@ -161,9 +168,9 @@ export function carry(build: Build, tool: Tool, held: Carried, hit: Hit): { part
 }
 
 /** Stretch a beam, panel or axle from a fixed end towards the cursor. */
-export function stretch(from: PartSpec, anchor: V3, ray: Ray): PartSpec {
+export function stretch(from: PartSpec, anchor: V3, ray: Ray, free = from.id === 'beam'): PartSpec {
   const def = defOf(from), list = orientations(def), { min, max } = def.stretch!;
-  const axes: V3[] = def.id === 'beam' ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : [dirOf(from)];
+  const axes: V3[] = free ? [[1, 0, 0], [0, 1, 0], [0, 0, 1]] : [dirOf(from)];
   let best = { miss: Infinity, d: axes[0], t: 0 };
   for (const d of axes) {
     // closest approach between the cursor ray and the line through the anchor

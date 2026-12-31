@@ -3,9 +3,10 @@ import { ROTS, add, apply, axisOf, eq, key, mul, signOf } from './math.ts';
 import type { Part } from './build.ts';
 import { cells, defOf, dirOf, meshes } from './build.ts';
 import { crossTeeth, angledNotes } from './angled.ts';
-import { chainEnds, isChain } from './chain.ts';
+import { chainEnds, isChain, teethOf } from './chain.ts';
 import { isShock, shockEnds } from './shock.ts';
 import type { Bend, Floating } from './ujoint.ts';
+import { turningNotes } from './direction.ts';
 import { drivenFrom, floating, isBend, pullsApart } from './ujoint.ts';
 import { DIFF_REDUCTION, GEARS, WORM_REDUCTION } from './parts.ts';
 
@@ -228,7 +229,7 @@ export function compile(parts: Part[]): Machine {
       : p !== q ? 'Its two ends are on separate pieces. Join them to the same frame' : null;
     if (why) notes.push({ uid: part.uid, text: why });
     // The chain passes the same number of links over both ends, so both turn the same way.
-    if (!apart) constraints.push({ terms: [[shaft(a.uid, 0), defOf(a).sprocket!.teeth], [shaft(b.uid, 0), -defOf(b).sprocket!.teeth]] });
+    if (!apart) constraints.push({ terms: [[shaft(a.uid, 0), teethOf(a)], [shaft(b.uid, 0), -teethOf(b)]] });
     return { part, a, b, why, apart };
   });
 
@@ -247,6 +248,7 @@ export function compile(parts: Part[]): Machine {
     if (N[n].every(x => Math.abs(x) < 1e-7)) notes.push({ uid: p.uid, text: chains.length ? 'Jammed: these gears and chains fight each other, so nothing can turn' : 'Jammed: these gears fight each other, so nothing can turn' });
     else if (nodes[n].parts.size === 1) notes.push({ uid: p.uid, text: 'Not connected to anything yet' });
   }
+  notes.push(...turningNotes(m));
   if (parts.some(p => defOf(p).layer === 'solid')) bodies.forEach((b, i) => {
     if (i === main || joints.some(j => j.a === i || j.b === i) || shocks.some(s => s.a === i || s.b === i) || b.every(p => defOf(p).layer !== 'solid')) return;
     notes.push({ uid: b[0].uid, text: 'Not attached to the rest of the machine' });

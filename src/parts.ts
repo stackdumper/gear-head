@@ -2,7 +2,7 @@ import type { V3 } from './math.ts';
 import { ROTS, apply, axisOf, key } from './math.ts';
 import type { Channel } from './build.ts';
 
-export type Category = 'frame' | 'power' | 'drive' | 'chain' | 'joint' | 'motion' | 'kit';
+export type Category = 'frame' | 'power' | 'drive' | 'joint' | 'motion' | 'kit';
 /** solid = structure; axle = slides through beam holes; spin = threads onto an axle; link = stretched between two other parts. */
 export type Layer = 'solid' | 'axle' | 'spin' | 'link';
 
@@ -25,9 +25,11 @@ export interface PartDef {
   gear?: { teeth: number; r: number; kind?: 'bevel' | 'worm' };
   /** r is the room it needs, chain included */
   sprocket?: { teeth: number; r: number };
+  /** no longer offered in the tray, but machines that have it keep it */
+  old?: boolean;
   wheel?: { r: number; w: number };
-  /** push and load are per squared speed; 0.4 and 0.22 unless given */
-  prop?: { r: number; push?: number; load?: number };
+  /** push and load are per squared speed; 0.4 and 0.36 unless given */
+  prop?: { r: number; push?: number; load?: number; /** studs it screws itself forwards for each radian; moving that fast it has nothing left to push against */ screw?: number };
   hub?: { steer: boolean; soft: boolean };
   joint?: 'turn' | 'slide' | 'hinge' | 'servo';
   clutch?: boolean;
@@ -64,9 +66,13 @@ export const SLIDE_TRAVEL = 2.5;
 export const SLIDE_LEAD = 0.12; // studs per radian
 export const DIFF_REDUCTION = 2;
 export const WORM_REDUCTION = 24;
-export const PITCH = 1 / 3; // length of one chain link, in studs
+export const PITCH = 1 / 3; // length of one chain link on the old sprockets, in studs
+export const GEAR_PITCH = Math.PI / 8; // and on gears, where a link is exactly as long as a tooth is wide
 export const GEARS = [-1 / 3, 1 / 3, 1 / 1.8, 1, 1.45];
 export const GEAR_NAMES = ['R', '1', '2', '3', '4'];
+
+/** Mirrored blades push the same way when they turn the other way round. */
+const BLADES = { label: 'Blades', names: ['Normal', 'Mirrored'], initial: 0 };
 
 const list: PartDef[] = [
   { id: 'beam', name: 'Beam', cat: 'frame', layer: 'solid', mass: 0.5, cells: [O], stretch: { min: 1, max: 15, initial: 5 }, shafts: [], paint: true,
@@ -78,24 +84,24 @@ const list: PartDef[] = [
     desc: 'A duck with a licence. Whichever way the duck faces is forward.' },
   { id: 'lamp', name: 'Lamp', cat: 'frame', layer: 'solid', mass: 0.3, cells: [O], shafts: [], desc: 'Glows warm. Lovely after dusk.' },
   { id: 'ballast', name: 'Ballast', cat: 'frame', layer: 'solid', mass: 8, cells: [O], shafts: [], desc: 'A very heavy brick. Fixes wheelies and tippy cranes.' },
-  { id: 'balloon', name: 'Balloon', cat: 'frame', layer: 'solid', mass: 0.4, cells: [O], shafts: [], paint: true, lift: 112,
-    desc: 'Lifts about nine units of mass. Add propellers and you have an airship.' },
+  { id: 'balloon', name: 'Balloon', cat: 'frame', layer: 'solid', mass: 0.4, cells: [O], shafts: [], paint: true, lift: 200,
+    desc: 'Lifts about ten units of mass. Add propellers and you have an airship.' },
   { id: 'wing', name: 'Wing', cat: 'frame', layer: 'solid', mass: 0.3, cells: [[0, 0, -1], O, [0, 0, 1]], stretch: { min: 1, max: 11, initial: 5 }, shafts: [], paint: true, air: { chord: 3, curved: true, steers: false },
     desc: 'Lifts towards its curved side once air rushes across it. Upside down it presses a fast car onto the road. Drag to stretch.' },
   { id: 'flap', name: 'Flap', cat: 'frame', layer: 'solid', mass: 0.1, cells: [O], stretch: { min: 1, max: 11, initial: 3 }, shafts: [], paint: true, air: { chord: 1, curved: false, steers: true },
     desc: 'Tips by itself to steer through the air: R and F climb and dive, A and D bank and turn. Let go and it levels you out. Works best far from the middle.' },
 
   { id: 'emotor', name: 'E-motor', cat: 'power', layer: 'solid', mass: 2, cells: box(2, 1), shafts: crank(2),
-    engine: { torque: 60, speed: 28, reversible: true, hold: 40, sound: 'electric' },
+    engine: { torque: 100, speed: 28, reversible: true, hold: 66, sound: 'electric' },
     desc: 'Full torque from standstill, runs both ways, holds still when idle. Spins fast, so gear it down.' },
   { id: 'petrol', name: 'Petrol twin', cat: 'power', layer: 'solid', mass: 4, cells: box(2, 2), shafts: crank(2),
-    engine: { torque: 100, speed: 32, reversible: false, hold: 6, sound: 'petrol' },
+    engine: { torque: 160, speed: 32, reversible: false, hold: 8, sound: 'petrol' },
     desc: 'Lively and rev-happy, but only turns one way. Add a gearbox to reverse.' },
   { id: 'v8', name: 'V8', cat: 'power', layer: 'solid', mass: 11, cells: box(3, 2, -1, 1), shafts: crank(3),
-    engine: { torque: 300, speed: 34, reversible: false, hold: 14, sound: 'v8' },
+    engine: { torque: 500, speed: 34, reversible: false, hold: 20, sound: 'v8' },
     desc: 'Big, heavy and gloriously excessive. Only turns one way.' },
   { id: 'steam', name: 'Steam engine', cat: 'power', layer: 'solid', mass: 10, cells: box(4, 2), shafts: crank(4),
-    engine: { torque: 300, speed: 8, reversible: true, hold: 60, sound: 'steam' },
+    engine: { torque: 480, speed: 8, reversible: true, hold: 100, sound: 'steam' },
     desc: 'Slow and enormously strong, forwards or backwards. No gearing needed.' },
 
   { id: 'axle', name: 'Axle', cat: 'drive', layer: 'axle', mass: 0.15, cells: [O], stretch: { min: 1, max: 15, initial: 3 }, shafts: [through()],
@@ -104,6 +110,8 @@ const list: PartDef[] = [
     id: `gear${t}`, name: `${t}T gear`, cat: 'drive', layer: 'spin', mass: (t / 16) ** 2 * 0.25 + 0.05, cells: [O], shafts: [through()], gear: { teeth: t, r: t / 16 },
     desc: `${d}. Click the rim of another gear to mesh with it, or an axle to thread it on.`,
   })),
+  { id: 'chain', name: 'Chain', cat: 'drive', layer: 'link', mass: 0.1, cells: [O], shafts: [],
+    desc: 'Links two gears or shafts that run side by side, near or far. Click one, then the other. Bare shafts get a gear.' },
   ...([[16, 'Two of them, on axles that cross, turn power round a corner', '. Click the teeth of another bevel to mesh with it, and press R for the other sides.'], [32, 'Twice the teeth of the small one', ', so driven by it, it turns half as fast and twice as strong. Click the teeth of another bevel to mesh.']] as const).map(([t, d, more]): PartDef => ({
     id: `bevel${t}`, name: `${t}T bevel gear`, cat: 'drive', layer: 'spin', mass: (t / 16) ** 2 * 0.25 + 0.05, cells: [O], shafts: [through()], gear: { teeth: t, r: t / 16, kind: 'bevel' },
     desc: d + more,
@@ -121,10 +129,9 @@ const list: PartDef[] = [
   { id: 'worm', name: 'Worm box', cat: 'drive', layer: 'solid', mass: 0.9, cells: [O], shafts: [through(), { cell: O, axis: Z, ports: [Z, NZ] }],
     desc: 'Gears down 24:1 at a right angle and resists being pushed back. Perfect for cranes.' },
 
-  { id: 'chain', name: 'Chain', cat: 'chain', layer: 'link', mass: 0.1, cells: [O], shafts: [],
-    desc: 'Links two parallel shafts, near or far. Click one shaft, then the other. Sprockets are added for you.' },
+  // Chains run on gears now. These stay for machines built before that.
   ...([[8, 'Small. Drive a bigger one with it for more torque'], [16, 'The everyday size'], [24, 'Three times slower when driven by an 8T'], [40, 'Huge. Great for torque']] as const).map(([t, d]): PartDef => ({
-    id: `sprocket${t}`, name: `${t}T sprocket`, cat: 'chain', layer: 'spin', mass: (t / 16) ** 2 * 0.15 + 0.05, cells: [O], shafts: [through()], sprocket: { teeth: t, r: (t * PITCH) / (2 * Math.PI) + 0.08 },
+    id: `sprocket${t}`, name: `${t}T sprocket`, cat: 'drive', old: true, layer: 'spin', mass: (t / 16) ** 2 * 0.15 + 0.05, cells: [O], shafts: [through()], sprocket: { teeth: t, r: (t * PITCH) / (2 * Math.PI) + 0.08 },
     desc: `${d}. Put it on an axle or engine shaft, then join it to another with a chain.`,
   })),
 
@@ -150,14 +157,21 @@ const list: PartDef[] = [
     desc: 'Turns whatever you build on its yellow face. Drive it from the other end.' },
   { id: 'slide', name: 'Actuator', cat: 'motion', layer: 'solid', mass: 1.4, cells: box(2, 1), shafts: [{ cell: O, axis: X, ports: [NX] }], joint: 'slide',
     desc: 'Pushes whatever is on its yellow face outwards as its shaft turns.' },
-  { id: 'prop', name: 'Propeller', cat: 'motion', layer: 'spin', mass: 0.5, cells: [O], shafts: [through()], prop: { r: 1.5 }, desc: 'Turns spin into thrust along its axle.' },
-  { id: 'propL', name: 'Big propeller', cat: 'motion', layer: 'spin', mass: 1, cells: [O], shafts: [through()], prop: { r: 2.5, push: 1, load: 0.5 }, desc: 'Pushes far harder, but only a strong engine can keep it spinning.' },
+  { id: 'prop', name: 'Propeller', cat: 'motion', layer: 'spin', mass: 0.5, cells: [O], shafts: [through()], prop: { r: 1.5 }, tune: BLADES, desc: 'Turns spin into thrust along its axle, best at low speed. The air also twists the machine the other way; a second one with mirrored blades evens that out.' },
+  { id: 'propL', name: 'Big propeller', cat: 'motion', layer: 'spin', mass: 1, cells: [O], shafts: [through()], prop: { r: 2.5, push: 1.4, load: 0.7, screw: 2.6 }, tune: BLADES, desc: 'Pushes far harder, but only a strong engine can keep it spinning, and it twists the machine far harder too.' },
   { id: 'magnet', name: 'Magnet', cat: 'motion', layer: 'solid', mass: 0.6, cells: [O], shafts: [], magnet: true,
     desc: 'Press C near something loose to pick it up, and again to let go. Facing down it dangles its load; any other way it holds firm.' },
 ];
 
 export const PARTS: Record<string, PartDef> = Object.fromEntries(list.map(p => [p.id, p]));
 export const PART_LIST = list;
+
+/** A part's name in the middle of a sentence: "16T gear", "petrol twin". */
+export const called = (id: string) => PARTS[id].name.replace(/(?<!\d)[A-Z]/g, c => c.toLowerCase());
+/** Teeth of a wheel a chain can run on: an ordinary gear or an old sprocket. */
+export const toothed = (id: string): number | undefined => (PARTS[id].gear?.kind ? undefined : PARTS[id].gear?.teeth ?? PARTS[id].sprocket?.teeth);
+/** The same kind of wheel in every size, small to big. Empty for parts that have only one. */
+export const sizesOf = (id: string): string[] => (PARTS[id] && toothed(id) ? list.filter(p => !!p.gear === !!PARTS[id].gear && toothed(p.id)).map(p => p.id) : []);
 
 export const PALETTE = ['#d9483b', '#f2b632', '#4f9d69', '#3d7ea6', '#f4efe3', '#3b4148', '#e8863a', '#8c6bb1'];
 

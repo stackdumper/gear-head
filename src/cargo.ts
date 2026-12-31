@@ -13,7 +13,7 @@ export interface Magnet { part: Part; body: number; face: V3; dir: V3; hang: boo
 export interface Hold { mag: Magnet; prop: number; body: Body; at: V3; up: V3; rel: Quat | null; age: number; link: RAPIER_NS.ImpulseJoint }
 
 /** How far a magnet can feel, how hard it holds, and how long the cable is when it dangles its load. */
-export const REACH = 2.2, STRENGTH = 450, CABLE = 0.4;
+export const REACH = 2.2, STRENGTH = 750, CABLE = 0.4;
 const LOOSE = (1 << 16) | 0xffff, HELD = (4 << 16) | 0xffff; // tyres ignore whatever is being held
 
 /** The turn that carries unit vector a onto unit vector b. */

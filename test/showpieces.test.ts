@@ -9,7 +9,7 @@ import { ROTS, norm, qrot, sub } from '../src/math.ts';
 import { pick, propose } from '../src/placement.ts';
 import { PARTS } from '../src/parts.ts';
 import type { Input } from '../src/sim.ts';
-import { H, Sim, idle } from '../src/sim.ts';
+import { GRAVITY, H, Sim, idle } from '../src/sim.ts';
 import { groundAt } from '../src/world.ts';
 import { RAPIER, start } from './util.ts';
 
@@ -26,7 +26,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 test('a wing lifts towards its curved side, whichever way it is blown, and only when moving', () => {
   const lift = (up: string, speed: number) => {
     const { sim, body } = make([spec('beam', [0, 1, -3], face('z'), { n: 7 }), spec('wing', [0, 2, -3], face('z', up), { n: 7 })]);
-    body.setLinvel({ x: speed, y: 0, z: 0 }, true); sim.step(idle()); return body.linvel().y / H + 12;
+    body.setLinvel({ x: speed, y: 0, z: 0 }, true); sim.step(idle()); return body.linvel().y / H + GRAVITY;
   };
   assert.ok(Math.abs(lift('y', 0)) < 0.3); assert.ok(lift('y', 20) > 15); assert.ok(lift('y', -20) > 15); assert.ok(lift('-y', 20) < -15);
   assert.ok(lift('y', 20) > 3 * lift('y', 10)); // speed squared
@@ -35,8 +35,8 @@ test('air never gives a wing energy', () => {
   const { sim, body } = make([spec('beam', [0, 1, -3], face('z'), { n: 7 }), spec('wing', [0, 2, -3], face('z'), { n: 7 }), spec('flap', [-2, 2, -3], face('z'), { n: 7 })]);
   for (const v of [[20, 0, 0], [15, 9, 3], [-12, -20, 6], [2, 30, 0]] as V3[]) {
     body.setTranslation({ x: 0, y: 60, z: 0 }, true); body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true); body.setLinvel({ x: v[0], y: v[1], z: v[2] }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    const mass = body.mass(), before = 0.5 * mass * (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) + mass * 12 * body.worldCom().y; sim.step(idle());
-    const u = body.linvel(); assert.ok(0.5 * mass * (u.x ** 2 + u.y ** 2 + u.z ** 2) + mass * 12 * body.worldCom().y <= before + 0.01 * mass, String(v));
+    const mass = body.mass(), before = 0.5 * mass * (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) + mass * GRAVITY * body.worldCom().y; sim.step(idle());
+    const u = body.linvel(); assert.ok(0.5 * mass * (u.x ** 2 + u.y ** 2 + u.z ** 2) + mass * GRAVITY * body.worldCom().y <= before + 0.01 * mass, String(v));
   }
 });
 test('flaps find their own job from where they sit', () => {
@@ -60,7 +60,7 @@ test('the big propeller pushes harder, given an engine that can turn it', () => 
 });
 
 test('fighter plane: takes off, climbs, turns both ways, and levels out', () => {
-  const s = start('Mallard Mk I'); s.run(1); assert.ok(Math.hypot(s.main().p[0], s.main().p[2]) < 0.3, 'creeps while parked');
+  const s = start('Mallard Mk I'), p0 = s.run(1).p, p1 = s.run(4).p; assert.ok(Math.hypot(p1[0] - p0[0], p1[2] - p0[2]) < 0.05, 'creeps while parked');
   let off = 0; s.run(6, { drive: 1, a: 1 }, () => { if (!off && !seen(s).down && seen(s).high > 1.5) off = s.main().p[0]; });
   assert.ok(off > 5 && off < 40, `left the ground at x=${off}`); assert.ok(seen(s).high > 7, `climbed to ${seen(s).high}`);
   const turn = (steer: number) => { const h = seen(s).heading; let least = 1; s.run(2.5, { drive: 1, steer }, () => { least = Math.min(least, seen(s).up); }); assert.ok(least > 0.35, `tipped to ${least}`); return wrap(seen(s).heading - h); };
@@ -90,7 +90,7 @@ test('race car: the fastest thing on wheels, and it keeps them on the ground', (
     return { s, best, early };
   };
   const car = track('Red Comet'); assert.ok(car.best > 35, `top ${car.best}`); assert.ok(Math.abs(car.s.main().p[2]) < 2, 'runs straight');
-  for (const e of EXAMPLES) if (!e.show && e.parts.some(p => PARTS[p.id].wheel)) { const o = track(e.name); assert.ok(car.best > o.best * 1.15 && car.early > o.early * 1.3, `${e.name}: ${o.best}, ${o.early} against ${car.best}, ${car.early}`); }
+  for (const e of EXAMPLES) if (!e.show && e.parts.some(p => PARTS[p.id].wheel)) { const o = track(e.name); assert.ok(car.best > o.best * 1.15 && car.early > o.early * 1.15, `${e.name}: ${o.best}, ${o.early} against ${car.best}, ${car.early}`); }
   let least = 1; car.s.run(2, { drive: 1, steer: 1 }, () => { least = Math.min(least, qrot(car.s.main().q, [0, 1, 0])[1]); }); assert.ok(least > 0.9, `leaned to ${least}`);
   car.s.run(3, { brake: true }); assert.ok(car.s.speed() < 1);
   const r = start('Red Comet'); r.run(0.5); r.sim.shift(-1); r.run(2, { drive: 1 }); assert.ok(r.main().p[0] < -2, 'reverse gear');

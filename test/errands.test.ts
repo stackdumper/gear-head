@@ -164,7 +164,7 @@ test('the hint for a crane says which way it really swings', () => {
 test('a heavy tail that lifts the steering wheels is noticed, and the tractor stands up to it', () => {
   const light = (b: Build) => { b.remove([b.parts.find(q => q.id === 'ballast')!.uid]); };
   for (const [change, up] of [[light, true], [undefined, false]] as [((b: Build) => void) | undefined, boolean][]) {
-    const o = outing('Steam Tractor', 'millstone', change), [x, y, z] = o.j.from; o.sim.spawn(o.m, [x + 6.1, y + 2.5, z], 0); o.wait(1); assert.ok(!noseUp(o.sim));
+    const o = outing('Steam Tractor', 'millstone', change), [x, y, z] = o.j.from; o.sim.spawn(o.m, [x + 6.1, y + 2.5, z], 0); o.wait(2); assert.ok(!noseUp(o.sim));
     assert.ok(o.run(6, () => ({ drive: -0.35 }), o.sees)); o.grip.toggle(); o.wait(1); const a = o.facing(); let air = 0; o.run(4, () => ({ drive: 1, steer: -1 }), () => { if (noseUp(o.sim)) air++; return false; });
     assert.equal(air > 240, up); assert.equal(Math.abs(angle(o.facing() - a)) > 0.5, !up);
   }

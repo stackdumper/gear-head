@@ -1,29 +1,32 @@
 import type { V3 } from './math.ts';
 import { ROTS, add, apply, axisOf, dot, eq, key, len, mul, sub } from './math.ts';
 import type { Build, Part, PartSpec } from './build.ts';
-import { cells, defOf, dirOf, discRadius, spec } from './build.ts';
+import { cells, defOf, dirOf, discRadius, meshes, spec } from './build.ts';
 import type { Machine } from './drivetrain.ts';
 import { compile } from './drivetrain.ts';
 import type { Hit, Ray } from './placement.ts';
-import { PITCH } from './parts.ts';
+import { GEAR_PITCH, PITCH, called, toothed } from './parts.ts';
 import { chainHitsShock } from './shock.ts';
 
 /**
- * Chains. A chain is a part whose `pos` is one sprocket and whose `to` is the offset to the other one.
- * Both sprockets lie in the plane at right angles to the chain's axis.
+ * Chains. A chain is a part whose `pos` is one toothed wheel and whose `to` is the offset to the other one.
+ * Both wheels lie in the plane at right angles to the chain's axis. They are ordinary gears, or the sprockets that
+ * chains used to need: those are a little smaller for the same teeth, and keep a chain with shorter links.
  */
 export const isChain = (p: { id: string }) => p.id === 'chain';
 /** Radius at which the chain runs: proportional to teeth, so the picture agrees with the ratio. */
-export const chainRadius = (teeth: number) => (teeth * PITCH) / (2 * Math.PI);
-const teethOf = (p: PartSpec) => defOf(p).sprocket!.teeth;
-const lower = (p: PartSpec) => defOf(p).name.toLowerCase();
+export const chainRadius = (teeth: number, pitch = PITCH) => (teeth * pitch) / (2 * Math.PI);
+export const teethOf = (p: { id: string }) => toothed(p.id)!;
+/** How long the links are: they fit gears as soon as there is a gear at either end. */
+export const pitchOf = (ends: { id: string }[]) => (ends.every(p => defOf(p).sprocket) ? PITCH : GEAR_PITCH);
+const lower = (p: PartSpec) => called(p.id);
 
-/** The two sprockets a chain runs over, or null if either is missing. */
+/** The two wheels a chain runs over, or null if either is missing. */
 export function chainEnds<T extends PartSpec>(chain: PartSpec, parts: T[]): [T, T] | null {
   if (!chain.to) return null;
   const ax = axisOf(dirOf(chain)), far = add(chain.pos, chain.to);
   if (chain.to[ax] !== 0 || !len(chain.to)) return null;
-  const at = (c: V3) => parts.find(p => defOf(p).sprocket && eq(p.pos, c) && axisOf(dirOf(p)) === ax);
+  const at = (c: V3) => parts.find(p => toothed(p.id) && eq(p.pos, c) && axisOf(dirOf(p)) === ax);
   const a = at(chain.pos), b = at(far);
   return a && b ? [a, b] : null;
 }
@@ -63,7 +66,7 @@ export function loop(au: number, av: number, r1: number, bu: number, bv: number,
 
 type Strand = [V3, V3];
 export function strands(ends: [PartSpec, PartSpec]): Strand[] {
-  const [a, b] = ends, ax = axisOf(dirOf(a)), u = (ax + 1) % 3, v = (ax + 2) % 3, ra = chainRadius(teethOf(a)), rb = chainRadius(teethOf(b));
+  const [a, b] = ends, ax = axisOf(dirOf(a)), u = (ax + 1) % 3, v = (ax + 2) % 3, pitch = pitchOf(ends), ra = chainRadius(teethOf(a), pitch), rb = chainRadius(teethOf(b), pitch);
   const { on, off } = loop(a.pos[u], a.pos[v], ra, b.pos[u], b.pos[v], rb);
   const rim = (p: PartSpec, r: number, t: number): V3 => { const o: V3 = [...p.pos]; o[u] += Math.cos(t) * r; o[v] += Math.sin(t) * r; return o; };
   return [on, off].map((t): Strand => [rim(a, ra, t), rim(b, rb, t)]);
@@ -94,8 +97,9 @@ function touches(s: Strand, p: PartSpec): boolean {
 /** Why a chain cannot run here, in plain words. */
 export function chainBlocked(parts: Part[], chain: PartSpec): string | null {
   const ends = chainEnds(chain, parts);
-  if (!ends) return 'A chain needs a sprocket at both ends, facing the same way';
-  if (ends.some(e => chainOn(parts, e))) return 'That sprocket already has a chain. Add another one next to it on the same shaft';
+  if (!ends) return 'A chain needs a gear at both ends, facing the same way';
+  if (ends.some(e => chainOn(parts, e))) return 'That one already has a chain. Put another gear next to it on the same shaft';
+  if (meshes(...ends)) return 'These two gears already turn each other, so they need no chain';
   const run = strands(ends);
   if (chainHitsShock(parts, run)) return 'A shock absorber is in the way of the chain';
   for (const p of parts) {
@@ -109,7 +113,7 @@ export function hitsChain(parts: Part[], p: PartSpec): string | null {
   for (const c of parts) if (isChain(c)) { const e = chainEnds(c, parts); if (e && strands(e).some(s => touches(s, p))) return 'A chain runs through there'; }
   return null;
 }
-export const chainOn = (parts: Part[], sprocket: PartSpec) => parts.find(c => c.to && axisOf(dirOf(c)) === axisOf(dirOf(sprocket)) && cells(c).some(x => eq(x, sprocket.pos)));
+export const chainOn = (parts: Part[], wheel: PartSpec) => parts.find(c => isChain(c) && axisOf(dirOf(c)) === axisOf(dirOf(wheel)) && cells(c).some(x => eq(x, wheel.pos)));
 
 /** Closest hit of a ray on a chain. */
 export function pickChain(parts: Part[], chain: Part, ray: Ray): number | null {
@@ -127,12 +131,12 @@ export function pickChain(parts: Part[], chain: Part, ray: Ray): number | null {
 // ---- connecting two shafts --------------------------------------------------------------------
 /** A shaft the player has pointed at, and whereabouts along it. */
 export interface Grip { uid: number; shaft: number; near: number }
-interface Seat { t: number; cell: V3; cost: number; sprocket: Part | null }
+interface Seat { t: number; cell: V3; cost: number; wheel: Part | null }
 interface Shaft { node: number; axis: 0 | 1 | 2; seats: Seat[]; at: V3 }
 export interface ChainProposal {
   parts: PartSpec[]; why: string | null; say: string;
   /** the first end, for drawing a chain that follows the cursor */
-  start?: { cell: V3; axis: 0 | 1 | 2; teeth: number; rot: number };
+  start?: { cell: V3; axis: 0 | 1 | 2; teeth: number; rot: number; pitch: number };
 }
 
 let memo: { build: Build; version: number; m: Machine } | null = null;
@@ -153,28 +157,29 @@ export function gripAt(build: Build, hit: Hit | null, want?: number): Grip | nul
   return { uid: p.uid, shaft: best.shaft, near: best.near };
 }
 
-/** Every spot on a shaft that has a sprocket or could take one. */
+/** Every spot on a shaft that has a gear for a chain or could take one. */
 function shaftOf(build: Build, m: Machine, g: Grip): Shaft | null {
   const own = build.parts.find(p => p.uid === g.uid); if (!own) return null;
   const node = m.shaft(own.uid, g.shaft), axis = m.nodes[node].axis as 0 | 1 | 2, seats: Seat[] = [], seen = new Set<number>();
   const add1 = (cell: V3, extra: number) => {
     const t = cell[axis], old = build.spin.get(key(cell)); if (seen.has(t)) return;
-    const sprocket = old && defOf(old).sprocket && axisOf(dirOf(old)) === axis ? old : null;
-    if (old && (!sprocket || chainOn(build.parts, sprocket))) return;
-    seen.add(t); seats.push({ t, cell, sprocket, cost: sprocket ? -0.6 : extra });
+    const wheel = old && toothed(old.id) && axisOf(dirOf(old)) === axis ? old : null;
+    if (old && (!wheel || chainOn(build.parts, wheel))) return;
+    // One that is free is handy. One that already turns a neighbour would have the chain run through its teeth, so sooner beside it.
+    seen.add(t); seats.push({ t, cell, wheel, cost: wheel ? (build.parts.some(q => meshes(q, wheel)) ? 1.6 : -0.6) : extra });
   };
   const parts = [...m.nodes[node].parts].map(u => build.parts.find(p => p.uid === u)!);
-  for (const p of parts) if (defOf(p).layer !== 'solid') for (const c of cells(p)) if (p.id === 'axle' || defOf(p).sprocket) add1(c, 0);
+  for (const p of parts) if (defOf(p).layer !== 'solid') for (const c of cells(p)) if (p.id === 'axle' || toothed(p.id)) add1(c, 0);
   for (const p of parts) { // just beyond the end of an engine, box, axle or wheel
     const def = defOf(p), R = ROTS[p.rot], solid = def.layer === 'solid', all = p.id === 'axle' ? [cells(p)[0], cells(p)[p.n - 1]] : null;
     def.shafts.forEach((s, i) => { if (m.shaft(p.uid, def.engine ? 0 : i) === node) for (const v of s.ports) { const d = apply(R, v), from = all ? all.reduce((a, b) => (dot(b, d) > dot(a, d) ? b : a)) : add(p.pos, apply(R, s.cell)); add1(add(from, d), solid ? 0 : 1.2); } });
   }
-  // Pointing straight at a free sprocket means that sprocket and no other.
-  const fixed = defOf(own).sprocket && seats.filter(s => s.sprocket === own);
+  // Pointing straight at a free gear means that gear and no other.
+  const fixed = toothed(own.id) && seats.filter(s => s.wheel === own);
   return { node, axis, seats: fixed && fixed.length ? fixed : seats, at: own.pos };
 }
 
-const HINT = 'Chains go on axles, engine shafts and sprockets';
+const HINT = 'Chains go on axles, engine shafts and gears';
 const rotFor = (axis: number) => ROTS.findIndex(r => axisOf(r[0]) === axis && dirSum(r[0]) > 0);
 const dirSum = (d: V3) => d[0] + d[1] + d[2];
 const SIZES = [40, 24, 16, 8];
@@ -200,43 +205,47 @@ function work(build: Build, from: Grip | null, hit: Hit | null): ChainProposal {
   if (b.node === a.node) return { parts, why: null, say: 'Now click another shaft to link it to', start };
   if (a.axis !== b.axis) return no('These shafts point different ways. A chain needs two that run side by side');
   if ([0, 1, 2].every(i => i === a.axis || a.at[i] === b.at[i])) return no('These shafts are already in line. An axle can join them');
-  if (!a.seats.length || !b.seats.length) return no('There is no free spot for a sprocket on that shaft. Make the axle longer');
+  if (!a.seats.length || !b.seats.length) return no('There is no free spot for a gear on that shaft. Make the axle longer');
   const pairs = a.seats.flatMap(s => b.seats.filter(q => q.t === s.t).map(q => ({ s, q, cost: s.cost + q.cost + Math.abs(s.t - from.near) + Math.abs(q.t - g!.near) }))).sort((x, y) => x.cost - y.cost);
   if (!pairs.length) return no('These shafts never come level with each other, so the chain would run crooked. Make one axle longer');
   let why: string | null = null;
   for (const { s, q } of pairs) {
     let here: string | null = null;
-    const have = s.sprocket ?? q.sprocket, most = have ? teethOf(have) : 16;
-    for (const n of s.sprocket && q.sprocket ? [most] : SIZES.filter(x => x <= most)) {
-      const rot = rotFor(a.axis), make = (x: Seat) => (x.sprocket ? [] : [spec(`sprocket${n}`, x.cell, rot)]);
+    const have = s.wheel ?? q.wheel, most = have ? teethOf(have) : 16;
+    for (const n of s.wheel && q.wheel ? [most] : SIZES.filter(x => x <= most)) {
+      const rot = rotFor(a.axis), make = (x: Seat) => (x.wheel ? [] : [spec(`gear${n}`, x.cell, rot)]);
       const list = [...make(s), ...make(q), spec('chain', s.cell, rot, { to: sub(q.cell, s.cell) })];
-      here = build.trial(list);
+      here = build.trial(list) ?? catches(build, list);
       if (here) continue;
       const after = compile([...build.parts, ...list.map((p, i) => ({ ...p, uid: -1 - i }))]), c = after.chains.find(x => x.part.uid < 0);
       if (c?.why && c.apart) { here = c.why; continue; }
-      const stat = chainStat(s.sprocket ? teethOf(s.sprocket) : n, q.sprocket ? teethOf(q.sprocket) : n);
+      const stat = chainStat(s.wheel ? teethOf(s.wheel) : n, q.wheel ? teethOf(q.wheel) : n);
+      const jam = (x: Machine) => x.notes.some(t => t.text.startsWith('Jammed'));
+      if (jam(after) && !jam(m)) return { parts: list, why: null, say: 'These shafts already drive each other. With this chain as well, nothing could turn', start };
       return { parts: list, why: null, say: `Click to link: ${stat.big.toLowerCase()}`, start };
     }
     why ??= here;
   }
   return no(why ?? HINT);
 }
-/** Where the first sprocket goes while only one end is chosen. */
+/** An added gear must not mesh with its neighbours by accident: it would turn them the wrong way, or lock them. */
+const catches = (build: Build, list: PartSpec[]) => (list.some(p => !isChain(p) && build.parts.some(q => meshes(p, q))) ? 'A gear here would catch the teeth of the one beside it' : null);
+/** Where the first gear goes while only one end is chosen. */
 function begin(build: Build, s: Shaft, g: Grip): { start?: ChainProposal['start']; parts: PartSpec[]; why: string | null } {
-  let why: string | null = 'There is no free spot for a sprocket on this shaft';
+  let why: string | null = 'There is no free spot for a gear on this shaft';
   const near = [...s.seats].sort((x, y) => x.cost + Math.abs(x.t - g.near) - y.cost - Math.abs(y.t - g.near)), rot = rotFor(s.axis);
   for (const x of near) {
-    if (x.sprocket) return { start: { cell: x.cell, axis: s.axis, teeth: teethOf(x.sprocket), rot }, parts: [], why: null };
-    for (const n of [16, 8]) { const p = spec(`sprocket${n}`, x.cell, rot), no = build.blocked(p); if (!no) return { start: { cell: x.cell, axis: s.axis, teeth: n, rot }, parts: [p], why: null }; why = no; }
+    if (x.wheel) return { start: { cell: x.cell, axis: s.axis, teeth: teethOf(x.wheel), rot, pitch: pitchOf([x.wheel]) }, parts: [], why: null };
+    for (const n of [16, 8]) { const p = spec(`gear${n}`, x.cell, rot), no = build.blocked(p) ?? catches(build, [p]); if (!no) return { start: { cell: x.cell, axis: s.axis, teeth: n, rot, pitch: GEAR_PITCH }, parts: [p], why: null }; why = no; }
   }
   return { parts: [], why };
 }
 
-/** The same chain and sprockets on the other side of the machine, if all of it fits there. */
+/** The same chain and its gears on the other side of the machine, if all of it fits there. */
 export function mirrorChain(build: Build, parts: PartSpec[], flip: (p: PartSpec) => PartSpec): PartSpec[] {
   const has = (p: PartSpec, q?: PartSpec) => !!q && q.id === p.id && eq(q.pos, p.pos) && axisOf(dirOf(q)) === axisOf(dirOf(p));
   const twin = parts.map(flip).filter(p => isChain(p) || !(has(p, build.spin.get(key(p.pos))) || parts.some(q => has(p, q))));
-  if (!twin.length || build.trial([...parts, ...twin])) return [];
+  if (!twin.length || build.trial([...parts, ...twin]) || catches(build, twin)) return [];
   const all = [...build.parts, ...[...parts, ...twin].map((p, i) => ({ ...p, uid: -1 - i }))], m = compile(all);
   // No shaft on the far side means nothing for a second chain to drive.
   return all.some(p => p.uid < -parts.length && !isChain(p) && m.nodes[m.shaft(p.uid, 0)].parts.size < 2) ? [] : twin;

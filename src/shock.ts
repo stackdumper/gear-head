@@ -4,6 +4,7 @@ import type { Build, Part, PartSpec } from './build.ts';
 import { cells, defOf, dirOf, discRadius, spec } from './build.ts';
 import { chainEnds, isChain, nearest, strands, toBox, toStrand } from './chain.ts';
 import { compile } from './drivetrain.ts';
+import { called } from './parts.ts';
 import type { Hit, Ray } from './placement.ts';
 
 /**
@@ -14,13 +15,17 @@ import type { Hit, Ray } from './placement.ts';
 export const isShock = (p: { id: string }) => p.id === 'shock';
 export const SHOCK_MIN = 2, SHOCK_MAX = 7;
 /** Push at the length it was built, for each setting. Each step is about 1.6 times the one before. */
-export const SHOCK_PUSH = [40, 66, 110, 180, 300];
-/** How far the push has already squeezed it at that length, and how far it can stretch from there. */
-export const SHOCK_SAG = 0.13, SHOCK_STRETCH = 0.3;
+export const SHOCK_PUSH = [66, 110, 184, 300, 500];
+/** How far the push has already squeezed it at that length. A longer one is softer, as it has more room to move. */
+export const shockSag = (length: number) => 0.06 + length * 0.07;
+/** How far it can stretch beyond the length at which it stops pushing. */
+export const SHOCK_SLACK = 0.15;
 /** Damping time: the damper pushes back stiffness * this for each stud per second. */
-export const SHOCK_DAMP = 0.14;
+export const SHOCK_DAMP = 0.18;
+/** Squeezing it goes easier than letting it spring back, so a bump is taken up softly and does not throw the machine. */
+export const SHOCK_EASY = 0.5;
 /** How far a shock of this length can be squeezed from where it was built. */
-export const shockTravel = (length: number) => Math.min(1.5, length * 0.4);
+export const shockTravel = (length: number) => Math.min(3, length * 0.42);
 
 /** The two solid parts a shock holds on to, or null if it cannot work as given. */
 export function shockEnds<T extends PartSpec>(s: PartSpec, parts: T[]): [T, T] | null {
@@ -59,7 +64,7 @@ export function shockBlocked(parts: Part[], s: PartSpec): string | null {
   const l = line(s);
   for (const p of parts) {
     if (isChain(p)) { const e = chainEnds(p, parts); if (e && strands(e).some(t => nearest(l, x => toStrand(x, t)) < 0.35)) return 'A chain is in the way'; }
-    else if (touches(l, p, p === a || p === b ? 0.02 : THICK, [s.pos, far])) return `The ${defOf(p).name.toLowerCase()} is in the way`;
+    else if (touches(l, p, p === a || p === b ? 0.02 : THICK, [s.pos, far])) return `The ${called(p.id)} is in the way`;
   }
   return null;
 }

@@ -17,7 +17,7 @@ const buggy = (c: number) => [
   at('beam', 4, 1, -1, 'z', { n: 3, color: c }), at('beam', 2, 1, -1, 'z', { n: 3, color: DARK }), at('beam', -4, 1, -1, 'z', { n: 3, color: c }),
   at('beam', 1, 1, -1, 'z', { n: 3, color: DARK }), at('beam', 1, 2, 0, 'y', { n: 1, color: DARK }), at('beam', -3, 1, 0, 'x', { n: 1, color: DARK }),
   at('emotor', 0, 3, 0), at('gear8', -1, 3, 0), at('gear24', -1, 1, 0), at('diff', -2, 1, 0),
-  ...pair(at('axle', -2, 1, 1, 'z', { n: 4 })), ...pair(at('wheelM', -2, 1, 4, 'z')),
+  ...pair(at('axle', -2, 1, 1, 'z', { n: 2 })), ...pair(at('spring', -2, 1, 3, 'z')), ...pair(at('wheelM', -2, 1, 4, 'z')),
   ...pair(at('steer', 3, 1, 3, 'z')), ...pair(at('wheelM', 3, 1, 4, 'z')),
 ];
 
@@ -25,7 +25,7 @@ const buggy = (c: number) => [
 const homemadeFront = (c: number) => [
   ...pair(at('beam', 0, 2, 2, 'y', { n: 3, color: c })), ...pair(at('hinge', 0, 2, 3)), ...pair(at('beam', 1, 2, 3, 'x', { n: 2, color: DARK })),
   ...pair(at('servo', 3, 2, 3, '-y')), ...pair(at('beam', 3, 1, 3, 'x', { n: 1, color: DARK })), ...pair(at('wheelM', 3, 1, 4, 'z')),
-  ...pair(at('shock', 0, 4, 2, 'x', { to: [2, -2, 1] })),
+  ...pair(at('shock', 0, 4, 2, 'x', { to: [2, -2, 1], tune: 3 })),
 ];
 
 /** Eight cabins round a wheel. Each hangs from a turntable that nothing drives, so it always finds its own way up. */
@@ -99,18 +99,18 @@ const SETS: { name: string; blurb: string; parts: PartSpec[]; show?: boolean }[]
     at('beam', 2, 5, 0, 'y', { n: 9, color: RED }), ...pair(at('beam', 2, 9, 1, 'z', { n: 4, color: CREAM })),
     at('seat', -3, 1, 0, 'x', { color: ORANGE }),
   ] },
-  { name: 'Little Airship', blurb: 'Two propellers to steer, one to climb with R and F.', parts: [
-    at('beam', -4, 4, 0, 'x', { n: 9, color: CREAM }), at('seat', 0, 5, 0, 'x', { color: RED }),
+  { name: 'Little Airship', blurb: 'Two propellers to steer, two to climb with R and F. Their blades mirror each other, so the machine does not twist round.', parts: [
+    at('beam', -3, 4, 0, 'x', { n: 7, color: CREAM }), at('seat', 0, 5, 0, 'x', { color: RED }),
     at('balloon', -3, 5, 0, 'x', { color: RED }), at('balloon', 3, 5, 0, 'x', { color: ORANGE }),
     ...pair(at('beam', 0, 4, 1, 'z', { n: 2, color: CREAM })), ...pair(at('emotor', -1, 4, 3)), ...pair(at('prop', -2, 4, 3)),
-    at('emotor', 0, 3, 0, '-y', { channel: 'a' }), at('prop', 0, 1, 0, 'y'),
-    at('beam', -3, 0, 0, 'y', { n: 4, color: DARK }), at('beam', 3, 0, 0, 'y', { n: 4, color: DARK }), at('lamp', 5, 4, 0),
+    ...pair(at('emotor', 0, 3, 2, '-y', { channel: 'a' })), ...pair(at('prop', 0, 1, 2, 'y')),
+    at('beam', -3, 0, 0, 'y', { n: 4, color: DARK }), at('beam', 3, 0, 0, 'y', { n: 4, color: DARK }), at('lamp', 4, 4, 0),
   ] },
   { name: 'First Motorbike', blurb: 'A chain drives the back wheel. Still has its stabilisers, and no reverse.', parts: [
     at('beam', -4, 1, 2, 'x', { n: 9, color: RED }), at('beam', -4, 1, -2, 'x', { n: 9, color: RED }), at('beam', 1, 1, -1, 'z', { n: 3, color: DARK }), at('beam', 0, 1, -1, 'z', { n: 2, color: DARK }),
     at('petrol', 0, 2, -1, 'z'), at('seat', -1, 3, 0, 'x', { color: BLUE }), at('beam', 1, 2, 0, 'y', { n: 3, color: RED }), at('beam', 1, 5, -1, 'z', { n: 3, color: DARK }), at('lamp', 2, 4, 0),
     at('axle', -4, 1, -2, 'z', { n: 5 }), at('wheelL', -4, 1, 0, 'z'), at('steer', 4, 1, 1, '-z'), at('wheelL', 4, 1, 0, 'z'),
-    ...pair(at('beam', -1, 0, 2, 'x', { n: 1, color: DARK })), ...pair(at('wheelS', -1, 0, 3, 'z')),
+    ...pair(at('beam', -1, 0, 2, 'z', { n: 2, color: DARK })), ...pair(at('wheelS', -1, 0, 4, 'z')),
     at('sprocket8', 0, 2, 1, 'z'), at('sprocket24', -4, 1, 1, 'z'), chain(0, 2, 1, 'z', [-4, -1, 0]),
   ] },
   { name: 'Tall Mill', blurb: 'The motor stays on the ground and a long chain climbs to the sails.', parts: [
@@ -123,7 +123,7 @@ const SETS: { name: string; blurb: string; parts: PartSpec[]; show?: boolean }[]
     at('beam', -5, 4, 0, 'x', { n: 11, color: CREAM }), at('seat', 2, 5, 0, 'x', { color: YELLOW }),
     at('balloon', -4, 5, 0, 'x', { color: YELLOW }), at('balloon', 0, 5, 0, 'x', { color: BLUE }), at('balloon', 4, 5, 0, 'x', { color: YELLOW }),
     ...pair(at('beam', 0, 4, 1, 'z', { n: 2, color: CREAM })), ...pair(at('emotor', -1, 4, 3)), ...pair(at('prop', -2, 4, 3)),
-    at('emotor', 0, 3, 0, '-y', { channel: 'a' }), at('prop', 0, 1, 0, 'y'),
+    ...pair(at('emotor', 0, 3, 2, '-y', { channel: 'a' })), ...pair(at('prop', 0, 1, 2, 'y')),
     at('beam', -3, 0, 0, 'y', { n: 4, color: DARK }), at('beam', 3, 0, 0, 'y', { n: 4, color: DARK }),
     at('beam', -2, 0, 0, 'x', { n: 2, color: DARK }), at('magnet', 0, 0, 0, '-y'), at('beam', 1, 0, 0, 'x', { n: 2, color: DARK }), at('lamp', 6, 4, 0),
   ] },

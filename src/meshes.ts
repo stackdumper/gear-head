@@ -9,7 +9,7 @@ import { PALETTE } from './parts.ts';
 import type { ChainView } from './chainview.ts';
 import { sameWay } from './angled.ts';
 import { BEVEL_COLOR, WORM_COLOR, bevelGeo as openBevelGeo, wormGeo } from './angledview.ts';
-import { SPROCKET_COLOR, chainIcon, sprocketGeo } from './chainview.ts';
+import { SPROCKET_COLOR, chainIcon, chainTurn, sprocketGeo } from './chainview.ts';
 import { ShockView } from './shockview.ts';
 import type { BendView } from './ujointview.ts';
 
@@ -19,7 +19,7 @@ export interface Bobber { obj: THREE.Object3D; shaft: number; phase: number; amp
 export interface View { group: THREE.Group; head?: THREE.Group; spinners: Spinner[]; bobbers: Bobber[]; duck?: THREE.Object3D; smoke?: V3; flap?: THREE.Object3D; glow?: THREE.MeshStandardMaterial; chain?: ChainView; shock?: ShockView; bend?: BendView; clutch?: { halves: THREE.Object3D[]; light: THREE.MeshStandardMaterial } }
 
 const mats = new Map<string, THREE.Material>();
-const mat = (color: string, rough = 0.42, metal = 0, extra: THREE.MeshStandardMaterialParameters = {}) => {
+const mat = (color: string, rough = 0.32, metal = 0, extra: THREE.MeshStandardMaterialParameters = {}) => {
   const k = `${color}|${rough}|${metal}|${JSON.stringify(extra)}`;
   let m = mats.get(k);
   if (!m) mats.set(k, m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra }));
@@ -154,12 +154,12 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
       mesh(geo('seat', () => join(rbox(0.9, 0.36, 0.9, [0, -0.3, 0]), rbox(0.2, 1, 0.86, [-0.38, 0.2, 0]))), paint);
       const duck = new THREE.Group(); duck.position.set(0.04, -0.1, 0); g.add(duck); v.duck = duck;
       const yel = mat('#ffd75e', 0.7);
-      mesh(geo('duckbody', () => join(new THREE.SphereGeometry(0.38, 20, 14).scale(1.05, 0.95, 0.95).translate(0, 0.3, 0), new THREE.SphereGeometry(0.3, 20, 14).translate(0.08, 0.88, 0),
-        new THREE.SphereGeometry(0.2, 12, 8).scale(0.9, 0.55, 0.4).rotateZ(0.3).translate(-0.02, 0.34, 0.37), new THREE.SphereGeometry(0.2, 12, 8).scale(0.9, 0.55, 0.4).rotateZ(0.3).translate(-0.02, 0.34, -0.37))), yel, duck);
+      mesh(geo('duckbody', () => join(new THREE.SphereGeometry(0.38, 16, 11).scale(1.05, 0.95, 0.95).translate(0, 0.3, 0), new THREE.SphereGeometry(0.3, 16, 11).translate(0.08, 0.88, 0),
+        new THREE.SphereGeometry(0.2, 10, 6).scale(0.9, 0.55, 0.4).rotateZ(0.3).translate(-0.02, 0.34, 0.37), new THREE.SphereGeometry(0.2, 10, 6).scale(0.9, 0.55, 0.4).rotateZ(0.3).translate(-0.02, 0.34, -0.37))), yel, duck);
       mesh(geo('beak', () => new THREE.SphereGeometry(0.15, 14, 8).scale(1.2, 0.42, 0.95).translate(0.4, 0.82, 0)), ORANGE(), duck);
       mesh(geo('eyes', () => join(new THREE.SphereGeometry(0.045, 8, 8).translate(0.31, 0.95, 0.14), new THREE.SphereGeometry(0.045, 8, 8).translate(0.31, 0.95, -0.14))), mat('#22262a', 0.2), duck);
       // flying cap and scarf
-      mesh(geo('cap', () => join(new THREE.SphereGeometry(0.325, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.42).translate(0.05, 0.9, 0), new THREE.TorusGeometry(0.24, 0.07, 8, 20).rotateX(Math.PI / 2).translate(0.05, 0.62, 0), rbox(0.3, 0.1, 0.13, [-0.34, 0.6, 0.06], 0.04))), paint, duck);
+      mesh(geo('cap', () => join(new THREE.SphereGeometry(0.325, 18, 6, 0, Math.PI * 2, 0, Math.PI * 0.42).translate(0.05, 0.9, 0), new THREE.TorusGeometry(0.24, 0.07, 6, 18).rotateX(Math.PI / 2).translate(0.05, 0.62, 0), rbox(0.3, 0.1, 0.13, [-0.34, 0.6, 0.06], 0.04))), paint, duck);
       break;
     }
     case 'lamp':
@@ -216,20 +216,20 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
     case 'screw': mesh(geo('screw', wormGeo), mat(WORM_COLOR), spin(0)); break;
     case 'sprocket8': case 'sprocket16': case 'sprocket24': case 'sprocket40':
       mesh(sprocketGeo(def.sprocket!.teeth), mat(SPROCKET_COLOR[def.sprocket!.teeth]), spin(0)); break;
-    case 'chain': chainIcon(g); break; // on the bench, chains are fitted to their sprockets instead
+    case 'chain': chainIcon(g, t => mesh(gearGeo(t), mat(GEAR_COLOR[t]))); break; // on the bench, chains are fitted to their ends instead
     case 'wheelS': case 'wheelM': case 'wheelL': {
       const s = spin(0), { r, w } = def.wheel!;
       mesh(tyreGeo(r, w), RUBBER(), s); mesh(rimGeo(r, w), def.id === 'wheelL' ? YELLOW() : CREAM(), s); mesh(geo('stub', () => crossAxle(1, 0)), DARK(), s); break;
     }
     case 'prop': {
-      const s = spin(0);
-      mesh(geo('blades', () => join(...[0, 1, 2].map(i => rbox(0.07, 1.25, 0.34, [0, 0.8, 0], 0.03).rotateY(0.45).rotateX((i / 3) * Math.PI * 2)))), mat('#d9483b'), s);
+      const s = spin(0), tilt = p.tune ? -0.45 : 0.45;
+      mesh(geo(`blades${tilt}`, () => join(...[0, 1, 2].map(i => rbox(0.07, 1.25, 0.34, [0, 0.8, 0], 0.03).rotateY(tilt).rotateX((i / 3) * Math.PI * 2)))), mat('#d9483b'), s);
       mesh(geo('spinner', () => join(rod(0.22, 0.4, [0, 0, 0], 18), new THREE.SphereGeometry(0.22, 16, 10).translate(0.2, 0, 0), crossAxle(1, 0))), CREAM(), s); break;
     }
     case 'propL': {
-      const s = spin(0), three = (k: string, make: () => Geo) => geo(k, () => join(...[0, 1, 2].map(i => make().rotateX((i / 3) * Math.PI * 2))));
-      mesh(three('bigblades', () => join(rbox(0.09, 1.7, 0.5, [0, 1.15, 0], 0.04).rotateY(0.45), post(0.12, 0.6, [0, 0.3, 0]))), DARK(), s);
-      mesh(three('bigtips', () => rbox(0.09, 0.42, 0.5, [0, 2.21, 0], 0.04).rotateY(0.45)), YELLOW(), s);
+      const s = spin(0), tilt = p.tune ? -0.45 : 0.45, three = (k: string, make: () => Geo) => geo(k, () => join(...[0, 1, 2].map(i => make().rotateX((i / 3) * Math.PI * 2))));
+      mesh(three(`bigblades${tilt}`, () => join(rbox(0.09, 1.7, 0.5, [0, 1.15, 0], 0.04).rotateY(tilt), post(0.12, 0.6, [0, 0.3, 0]))), DARK(), s);
+      mesh(three(`bigtips${tilt}`, () => rbox(0.09, 0.42, 0.5, [0, 2.21, 0], 0.04).rotateY(tilt)), YELLOW(), s);
       mesh(geo('bigspinner', () => join(rod(0.42, 0.7, [0, 0, 0], 24), new THREE.SphereGeometry(0.42, 22, 14).scale(1.3, 1, 1).translate(0.3, 0, 0), new THREE.SphereGeometry(0.42, 22, 14).scale(0.5, 1, 1).translate(-0.33, 0, 0))), mat('#d9483b'), s); break;
     }
     case 'corner':
@@ -334,40 +334,43 @@ export function holeAxis(p: Part, axles: Map<string, Part>): 'x' | 'y' | 'z' {
   return axisOf(R[2]) === 1 || (axisOf(R[0]) === 1 && axisOf(R[2]) !== 2) ? 'y' : 'z';
 }
 
-/** Turn each gear so its teeth sit in the gaps of the gears it meshes with. */
-export function alignTeeth(parts: Part[]): Map<number, number> {
+/** Turn each gear so its teeth sit in the gaps of the gears it meshes with, and between the links of its chain. */
+export function alignTeeth(parts: Part[], chains: { a: Part; b: Part }[] = []): Map<number, number> {
   const gears = parts.filter(p => defOf(p).gear), out = new Map<number, number>();
   const angle = (p: Part, to: Part) => { const d = sub(to.pos, p.pos), R = ROTS[p.rot]; return Math.atan2(dot(d, R[1]), -dot(d, R[2])); };
-  for (const root of gears) {
+  for (const root of [...chains.map(c => c.a), ...gears]) {
     if (out.has(root.uid)) continue;
     out.set(root.uid, 0);
     const queue = [root];
-    for (let a = queue.shift(); a; a = queue.shift()) for (const b of gears) {
+    for (let a = queue.shift(); a; a = queue.shift()) {
+      for (const c of chains) { const b = c.a.uid === a.uid ? c.b : c.b.uid === a.uid ? c.a : null; if (b && !out.has(b.uid)) { out.set(b.uid, chainTurn(a, b, out.get(a.uid)!)); queue.push(b); } }
+      if (defOf(a).gear) for (const b of gears) {
       if (out.has(b.uid) || !meshes(a, b)) continue;
       const Ta = defOf(a).gear!.teeth, Tb = defOf(b).gear!.teeth, turn = Math.PI * 2;
       const ua = ((angle(a, b) - out.get(a.uid)!) * Ta) / turn, same = defOf(a).gear!.kind || defOf(b).gear!.kind ? !sameWay(a, b) : signOf(dirOf(a)) === signOf(dirOf(b));
       out.set(b.uid, angle(b, a) - ((same ? 0.5 - ua : 0.5 + ua) * turn) / Tb);
       queue.push(b);
-    }
+    } }
   }
   return out;
 }
 
-/** Small pictures for the parts tray, rendered from the real models. */
-export function thumbnails(ids: string[], make: (id: string) => PartSpec | PartSpec[]): Record<string, string> {
+/** Small pictures for the parts tray, rendered from the real models. `now` are taken at once, the rest one a frame, so the bench is there sooner; `on` hears of each. */
+export function thumbnails(ids: string[], now: string[], make: (id: string) => PartSpec | PartSpec[], on: (id: string) => void): Record<string, string> {
   const S = 144, r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-  r.setSize(S, S, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
-  const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100), out: Record<string, string> = {};
+  r.setSize(S, S, false); r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.9;
+  const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100), out: Record<string, string> = Object.fromEntries(ids.map(id => [id, 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==']));
   scene.add(new THREE.HemisphereLight('#ffffff', '#b8c4cc', 2.6));
   const sun = new THREE.DirectionalLight('#fff4e0', 3); sun.position.set(3, 6, 5); scene.add(sun);
-  for (const id of ids) {
+  const take = (id: string) => {
     const o = new THREE.Group(), parts = [make(id)].flat().map((p, uid) => ({ ...p, uid })), axles = new Map(parts.filter(p => p.id === 'axle').flatMap(p => cells(p).map(c => [String(c.map(x => x + 0)), p] as const))), phase = parts.length > 1 ? alignTeeth(parts) : null; scene.add(o);
     for (const p of parts) { const v = makeView(p, parts.length > 1 ? holeAxis(p, axles) : 'z'); if (phase) for (const s of v.spinners) s.obj.rotation.x = phase.get(p.uid) ?? 0; o.add(v.group); if (v.head) o.add(v.head); }
     const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), s = Math.max(b.getSize(new THREE.Vector3()).length() * 0.46, 0.8);
     cam.left = cam.bottom = -s; cam.right = cam.top = s; cam.updateProjectionMatrix();
     cam.position.copy(c).add(new THREE.Vector3(9, 7, 12)); cam.lookAt(c);
     r.render(scene, cam); out[id] = r.domElement.toDataURL(); scene.remove(o);
-  }
-  r.dispose(); r.forceContextLoss();
+  };
+  now.forEach(take); const rest = ids.filter(id => !now.includes(id));
+  const next = () => { const id = rest.shift(); if (!id) { r.dispose(); r.forceContextLoss(); return; } take(id); on(id); requestAnimationFrame(next); }; requestAnimationFrame(next);
   return out;
 }

@@ -37,7 +37,7 @@ export class Guide {
     if (at.step >= this.steps.length) return 'finished';
     const step = this.steps[at.step], first = at.missing[0], def = defOf(first), all = [...this.build.parts, ...at.missing];
     for (const spec of at.missing) {
-      const ends = isChain(spec) && chainEnds(spec, all), v = ends ? null : makeView(spec), group = new THREE.Group(); group.add(ends ? fitChain(ends).view.group : v!.group); if (v?.head) group.add(v.head);
+      const ends = isChain(spec) && chainEnds(spec, all), v = ends ? null : makeView(spec), group = new THREE.Group(); group.add(ends ? fitChain(ends).group : v!.group); if (v?.head) group.add(v.head);
       const solid: THREE.Mesh[] = []; group.traverse(o => { if (o instanceof THREE.Mesh) solid.push(o); });
       for (const o of solid) {
         o.material = this.near; o.castShadow = o.receiveShadow = false; if (o instanceof THREE.InstancedMesh) continue;

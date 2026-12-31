@@ -3,12 +3,11 @@ import '@fontsource/barlow-semi-condensed/latin-600.css';
 import '@fontsource/barlow-semi-condensed/latin-700.css';
 import './style.css';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { V3 } from './math.ts';
 import { ROTS, clamp, dot, eq, qrot, smooth } from './math.ts';
 import type { Part, PartSpec } from './build.ts';
-import { Build, cells, defOf, liftNeeded, mirrored, spec } from './build.ts';
+import { Build, cells, defOf, dirOf, liftNeeded, meshes, mirrored, spec } from './build.ts';
 import type { Machine } from './drivetrain.ts';
 import { Drive, compile } from './drivetrain.ts';
 import type { View } from './meshes.ts';
@@ -17,10 +16,13 @@ import type { Hit, Ray, Tool } from './placement.ts';
 import { carry, pick, propose, stretch } from './placement.ts';
 import type { Carried } from './placement.ts';
 import type { Category } from './parts.ts';
-import { PARTS, PART_LIST } from './parts.ts';
+import { PARTS, PART_LIST, called, sizesOf } from './parts.ts';
 import type { Input } from './sim.ts';
 import { GRAVITY, H, Sim, hubPivot, idle } from './sim.ts';
-import { Scenery } from './scenery.ts';
+import { Scenery, skylight } from './scenery.ts';
+import { Weld, loose as plain, weldWorld } from './weld.ts';
+import { Puffs } from './puffs.ts';
+import { Quality } from './quality.ts';
 import { Sound } from './audio.ts';
 import { CATS, UI, trayOf } from './ui.ts';
 import { EXAMPLES } from './examples.ts';
@@ -29,9 +31,9 @@ import { Errands } from './errands.ts';
 import { ErrandCard } from './errandcard.ts';
 import { Neighbours } from './neighbours.ts';
 import type { Grip } from './chain.ts';
-import { chainEnds, chainRadius, chainStat, gripAt, isChain, mirrorChain, proposeChain } from './chain.ts';
+import { chainEnds, chainOn, chainStat, gripAt, isChain, mirrorChain, proposeChain, teethOf } from './chain.ts';
 import { KITS, kitOf, kitParts, proposeKit } from './kits.ts';
-import { ChainView, fitChain } from './chainview.ts';
+import { ChainView, fitChain, swell } from './chainview.ts';
 import { Guide } from './guide.ts';
 import { Lap, RINGS, RingRun, clockText } from './course.ts';
 import type { Records } from './records.ts';
@@ -46,6 +48,9 @@ import { SHOCK_MAX, SHOCK_MIN, SHOCK_PUSH, isShock, proposeShock, studAt } from 
 import { ShockView } from './shockview.ts';
 import { layBends } from './ujointview.ts';
 import { noseUp, setDown, stuckOn, whatItMoves, whyStill } from './rescue.ts';
+import { join, notTouching } from './join.ts';
+import { Rings } from './joinview.ts';
+import { Keys } from './keys.ts';
 import type { Hint } from './controls.ts';
 import { jointHints, seized } from './controls.ts';
 
@@ -54,19 +59,20 @@ const keep = (k: string, v: unknown) => { try { localStorage.setItem(`gearhead.$
 
 await RAPIER.init();
 const app = document.getElementById('app')!;
-const thumbs = thumbnails([...PART_LIST, ...KITS].map(p => p.id), id => kitOf(id) ? kitParts(kitOf(id)!) : spec(id, [0, 0, 0], 0, { n: id === 'beam' || id === 'axle' ? 5 : PARTS[id].stretch ? 3 : 1, color: id === 'panel' ? 3 : id === 'wedge' ? 2 : id === 'balloon' ? 6 : 0 }));
+const thumbs = thumbnails([...PART_LIST, ...KITS].map(p => p.id), trayOf('frame').map(p => p.id), id => kitOf(id) ? kitParts(kitOf(id)!) : spec(id, [0, 0, 0], 0, { n: id === 'beam' || id === 'axle' ? 5 : PARTS[id].stretch ? 3 : 1, color: id === 'panel' ? 3 : id === 'wedge' ? 2 : id === 'balloon' ? 6 : 0 }), id => { if (trayOf(cat).some(p => p.id === id)) refreshTools(); if (guide.on && guide.missing[0]?.id === id) guide.refresh(); });
 
 // ---- renderer --------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.02;
+/** Two dots a point is as sharp as anyone can see, and on a very large screen a little less is still plenty. */
+const full = () => Math.min(devicePixelRatio, 2, Math.max(1, Math.sqrt(8e6 / (innerWidth * innerHeight)))), quality = new Quality(full);
+renderer.shadowMap.autoUpdate = false; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1;
 renderer.domElement.className = 'view'; renderer.domElement.tabIndex = 0; app.append(renderer.domElement);
 const canvas = renderer.domElement, scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(42, 1, 0.1, 900);
-const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
 const scenery = new Scenery(scene), course = new CourseView(scene), pond = new PondLife(scene), lap = new Lap(), rings = new RingRun();
 let sim = new Sim(RAPIER);
 const sound = new Sound();
-const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+const resize = () => { renderer.setPixelRatio(quality.share * full()); renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
 // ---- state -----------------------------------------------------------------------------------
@@ -82,7 +88,12 @@ const tool: Tool = { id: '', n: 5, color: 0, turn: 0 }, lengths: Record<string, 
 const found = new Set<number>(store<number[]>('cogs', [])), feats = new Set<string>(store<string[]>('feats', []));
 const saves: Record<string, string> = store('saves', {});
 const errands = new Errands(store<unknown>('errands', [])), neighbours = new Neighbours(scene); errands.begin(sim);
-const headlights = [0, 1].map(() => { const l = new THREE.SpotLight('#ffdf9e', 0, 46, 0.55, 0.6, 1.1); scene.add(l, l.target); return l; });
+const headlights = [0, 1].map(() => { const l = new THREE.SpotLight('#ffdcb0', 0, 46, 0.55, 0.6, 1.1); scene.add(l, l.target); return l; });
+const lamplight: THREE.Light[] = []; scene.traverse(o => { if (o instanceof THREE.SpotLight || o instanceof THREE.PointLight) { lamplight.push(o); o.visible = false; } }); // every light costs every pixel, so by day they are not there at all
+/** The pictures the graphics card makes for itself: the painted ground and the sky that shines on the parts. */
+const paint = () => { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(skylight(), 0.02).texture; pm.dispose(); scenery.ground.paint(renderer); };
+paint(); canvas.addEventListener('webglcontextrestored', paint); // they are gone after the card was reset, by sleep for example
+const hull = new Weld(), puffs = new Puffs(scene), world = weldWorld(scene); scene.add(hull.mesh); scene.matrixWorldAutoUpdate = false; // the machine on the bench, and everything in the meadow
 
 /** Small feats, in the order they are suggested, each with a nudge for the bench. */
 const FEATS: [string, string, string][] = [
@@ -93,7 +104,7 @@ const FEATS: [string, string, string][] = [
   ['crates', 'Topple the crate tower', 'It needs a good shove: a heavy machine, or a fast one.'],
   ['summit', 'Park on the summit', 'Too steep for most. Try a small gear driving a big one, or an engine on all four wheels.'],
   ['goal', 'Push the red ball between the posts', 'A flat, wide front keeps the ball from rolling away.'],
-  ['air', 'Get all wheels off the ground for a second', 'Take the wooden jump beside the lane as fast as you can.'],
+  ['air', 'Get all wheels off the ground for a moment', 'Take the wooden jump beside the lane as fast as you can.'],
   ['fast', 'Reach 25 studs per second', 'A stronger engine, or a big gear driving a small one, turns the wheels faster.'],
   ['fly', 'Fly fifteen studs above the grass', 'Balloons will do it. So will wings, once they move fast enough.'],
   ['rings', 'Fly through all eight rings in one outing', 'It takes something that can both climb and turn.'],
@@ -112,7 +123,7 @@ const ui = new UI(app, {
   mirror: () => { mirror = !mirror; keep('mirror', mirror); clearGhost(); status(); }, test: () => { testing = !testing; status(); },
   undo: undo, redo: redo,
   drive: toggleDrive, rename: n => { build.name = n.trim() || 'Untitled machine'; keep('bench', build.serialize()); status(); }, edit: c => { const p = part(selected), twin = p && mirror && (defOf(p).tune || defOf(p).channels) ? twinOf(p) : null; if (p) build.edit(twin ? [p.uid, twin.uid] : p.uid, c); },
-  remove: () => { if (selected !== null) removePart(selected); }, carry: move => { if (selected !== null) pickUp(selected, move); }, focusNote: () => { const n = machine.notes[0]; if (n) { pickTool(null); selected = n.uid; showSelection(); } },
+  remove: () => { if (selected !== null) removePart(selected); }, carry: move => { if (selected !== null) pickUp(selected, move); }, lengthen: by => { if (selected !== null) lengthen(selected, by); }, size: id => { if (selected !== null) regear(selected, id); }, focusNote: () => { const n = machine.notes[0]; if (n) { pickTool(null); selected = n.uid; showSelection(); } },
   clear: () => { putDown(); build.clear(); build.name = 'Untitled machine'; selected = null; status(); ui.toast('Bench cleared', 'Undo brings it back'); },
   save: (as?: string) => { const had = saves[as ?? build.name], now = build.serialize(); if (!as && had && had !== now) return false; if (as) build.name = as; saves[build.name] = build.serialize(); keep('saves', saves); status(); ui.toast('Saved', build.name); return true; }, saves: () => saves, removeSave: n => { delete saves[n]; keep('saves', saves); },
   open: j => openMachine(j), follow, share: () => btoa(String.fromCharCode(...new TextEncoder().encode(build.serialize()))),
@@ -140,7 +151,7 @@ function turnPage() {
   // Another machine came onto the bench, or this one came back: the booklet goes with its own machine.
   if (guide.on && guide.era !== build.era) { shelved = { name: guide.name, json: guide.json, era: guide.era }; guide.stop(); keep('booklet', null); }
   if (!guide.on && shelved?.era === build.era) { const { name, json } = shelved; shelved = null; open(name, json); keep('booklet', { name, json }); }
-  const did = guide.refresh();
+  const had = String(also()), did = guide.refresh(); if (String(also()) !== had) refreshTools();
   if (did === 'finished') { const { name } = guide; guide.stop(); keep('booklet', null); sound.chime(); feat('build', true); ui.toast(`${name} is finished!`, 'Press Space to take it out'); notes(); }
   if (did === 'turned' && guide.side() * Math.sin(view.yaw) < 0) view.yaw = -view.yaw;
 }
@@ -180,7 +191,9 @@ function frameBench(parts: PartSpec[] = build.parts) {
   const ys = parts.flatMap(p => cells(p).map(c => c[1] + (p.id === 'balloon' ? 4 : 0))), xs = parts.flatMap(p => cells(p).map(c => Math.max(Math.abs(c[0]), Math.abs(c[2])))), top = Math.max(3, ...ys), wide = Math.max(4, ...xs);
   view.target.set(0, top * 0.42, 0); view.dist = clamp((12 + Math.max(top * 2, wide * 2.6)) * clamp(640 / (innerHeight - 262), 1, 1.22), 20, 66); // a low window has less room above the tray
 }
-function refreshTools() { ui.tools(cat, tool.id || null, tool.color); }
+/** Parts the tray leaves out, but that are in hand or on this page of the booklet. */
+const also = () => [tool.id, ...guide.missing.map(p => p.id)].filter(id => PARTS[id]?.old);
+function refreshTools() { ui.tools(cat, tool.id || null, tool.color, also()); }
 function status() { ui.bench(build.name, mirror, testing, build.canUndo, build.canRedo); }
 function pickTool(id: string | null) {
   putDown(); if (tool.id) lengths[tool.id] = tool.n;
@@ -192,17 +205,31 @@ function pickTool(id: string | null) {
 // ---- drawing the machine ---------------------------------------------------------------------
 function rebuildViews() {
   for (const v of views.values()) { v.group.removeFromParent(); v.head?.removeFromParent(); v.chain?.dispose(); }
-  views = new Map(); const phase = alignTeeth(build.parts);
+  views = new Map(); const phase = alignTeeth(build.parts, machine.chains);
   for (const p of build.parts) {
     const v = makeView(p, holeAxis(p, build.axle));
     for (const s of v.spinners) s.phase = phase.get(p.uid) ?? 0;
     views.set(p.uid, v); bench.add(v.group); if (v.head) bench.add(v.head);
   }
   for (const c of machine.chains) {
-    const old = views.get(c.part.uid)!, { view: chain, phase: turn } = fitChain([c.a, c.b]);
+    const old = views.get(c.part.uid)!, chain = fitChain([c.a, c.b], phase.get(c.a.uid) ?? 0);
     old.group.removeFromParent(); bench.add(chain.group); views.set(c.part.uid, { group: chain.group, spinners: [], bobbers: [], chain });
-    for (const s of views.get(c.b.uid)!.spinners) s.phase = turn;
+    for (const e of [c.a, c.b]) { const k = swell(e, [c.a, c.b]); for (const s of views.get(e.uid)!.spinners) s.obj.scale.set(1, k, k); }
   }
+  hull.take(plain(...[...views.values()].flatMap(v => v.head ? [v.group, v.head] : [v.group]))); under = null;
+}
+let under: { mid: V3; half: [number, number] } | null = null;
+/** The soft shade under the machine: how the main body and the wheels stand over the ground right now. */
+function shadeUnder() {
+  const { belly, tilt, feet } = scenery.ground; let n = 0;
+  if (!under) {
+    const cs = build.parts.filter(p => !defOf(p).wheel && machine.bodyOf.get(p.uid) === machine.main).flatMap(cells); if (!cs.length) { tilt.value.w = 0; return; }
+    const lo = [0, 1, 2].map(i => Math.min(...cs.map(c => c[i]))), hi = [0, 1, 2].map(i => Math.max(...cs.map(c => c[i]))); under = { mid: [(lo[0] + hi[0]) / 2, lo[1], (lo[2] + hi[2]) / 2], half: [(hi[0] - lo[0]) / 2 + 1.4, (hi[2] - lo[2]) / 2 + 1.4] };
+  }
+  const m = (driving ? bodyGroups[machine.main] : bench).matrixWorld, e = m.elements, l = Math.hypot(e[0], e[2]) || 1, at = P0.set(...under.mid).applyMatrix4(m);
+  belly.value.set(at.x, at.z, ...under.half); tilt.value.set(e[0] / l, e[2] / l, 1 - smooth(0.5, 7, at.y - floorAt(at.x, at.z)), (Math.hypot(...under.half) + 7) ** 2);
+  for (const p of build.parts) { const w = defOf(p).wheel; if (!w || n > 7) continue; const q = views.get(p.uid)!.group.matrixWorld.elements; feet.value[n++].set(q[12], q[13] - w.r, q[14], 1.6 / w.r ** 2); }
+  for (; n < 8; n++) feet.value[n].set(0, -99, 0, 1);
 }
 function notes() { const n = guide.on ? [] : machine.notes; ui.notes(n[0] ? `${defOf(part(n[0].uid)!).name}: ${n[0].text}` : null, n.length - 1); }
 const hint = () => ui.empty(!build.parts.length && !guide.on && !tool.id && !driving);
@@ -213,12 +240,12 @@ function changed() {
   if (part(selected) === null) selected = null;
   showSelection(); ui.mode(driving, !build.parts.length, []); clearGhost();
 }
-/** Run every chain round its sprockets, wherever the suspension has put them. */
+/** Run every chain round its two ends, wherever the suspension has put them. */
 function runChains(angle: number[], m: Machine) {
   for (const c of m.chains) {
     const v = views.get(c.part.uid); if (!v?.chain) continue;
     v.group.visible = !(driving && c.why); if (!v.group.visible) continue;
-    v.chain.lay(views.get(c.a.uid)!.group.position.toArray(), views.get(c.b.uid)!.group.position.toArray(), angle[m.shaft(c.a.uid, 0)] * chainRadius(defOf(c.a).sprocket!.teeth));
+    v.chain.lay(views.get(c.a.uid)!.group.position.toArray(), views.get(c.b.uid)!.group.position.toArray(), angle[m.shaft(c.a.uid, 0)] * v.chain.r1);
   }
 }
 function pose(angle: number[], m: Machine) {
@@ -241,7 +268,7 @@ function showSelection() {
 }
 /** How fast does this shaft turn compared with each engine? */
 function ratios(p: Part): { big: string; small: string }[] {
-  const run = isChain(p) && machine.chains.find(c => c.part.uid === p.uid); if (run) return [chainStat(defOf(run.a).sprocket!.teeth, defOf(run.b).sprocket!.teeth)];
+  const run = isChain(p) && machine.chains.find(c => c.part.uid === p.uid); if (run) return [chainStat(teethOf(run.a), teethOf(run.b))];
   if (isShock(p)) return [{ big: `Holds ${(SHOCK_PUSH[p.tune ?? 0] / GRAVITY).toFixed(0)}`, small: 'units of mass at the length you built it. With more on top it sits lower' }];
   const def = defOf(p); if (!def.shafts.length || def.engine) return [];
   const out: { big: string; small: string }[] = [], i = def.joint || def.shafts.length === 1 ? 0 : 1, n = machine.shaft(p.uid, i);
@@ -255,15 +282,16 @@ function ratios(p: Part): { big: string; small: string }[] {
 }
 
 // ---- ghost part --------------------------------------------------------------------------------
+const joinRings = new Rings(bench); let takes: string | null = null; // where a gear would mesh, and the gear a click takes instead
 let ghostKey = '', ghosts: THREE.Object3D[] = [], proposal: { parts: PartSpec[]; ok: boolean; why: string | null } | null = null;
-const okMat = new THREE.MeshStandardMaterial({ color: '#fff3c4', transparent: true, opacity: 0.72, emissive: '#ffc22e', emissiveIntensity: 0.25, depthWrite: true }), badMat = new THREE.MeshStandardMaterial({ color: '#d9483b', transparent: true, opacity: 0.5, depthWrite: false });
-function clearGhost() { ghosts.forEach(g => g.removeFromParent()); ghosts = []; ghostKey = ''; proposal = null; band?.dispose(); band = null; loose?.view.group.removeFromParent(); loose = null; ui.hover(null); hovBox.set(null); }
+const okMat = new THREE.MeshStandardMaterial({ color: '#fffaf0', transparent: true, opacity: 0.84, emissive: '#fff0c4', emissiveIntensity: 0.3, depthWrite: true }), badMat = new THREE.MeshStandardMaterial({ color: '#d9483b', transparent: true, opacity: 0.5, depthWrite: false });
+function clearGhost() { ghosts.forEach(g => g.removeFromParent()); ghosts = []; ghostKey = ''; proposal = null; band?.dispose(); band = null; loose?.view.group.removeFromParent(); loose = null; ui.hover(null); hovBox.set(null); joinRings.show([]); takes = null; }
 function showGhost(p: PartSpec, why: string | null) {
   const list = [p]; if (held ? held.twin : mirror) { const m = mirrored(p), a = cells(p), b = cells(m); if (!a.every(c => b.some(d => eq(c, d)))) list.push(m); }
   proposal = { parts: list, ok: !why, why };
   const k = JSON.stringify([list, why]) + build.version; if (k === ghostKey) return;
   ghosts.forEach(g => g.removeFromParent()); ghosts = []; ghostKey = k;
-  const phase = !why && defOf(p).gear ? alignTeeth([...build.parts, { ...p, uid: -1 }]) : null;
+  const phase = !why && defOf(p).gear ? alignTeeth([...build.parts, { ...p, uid: -1 }], machine.chains) : null;
   list.forEach((q, i) => {
     const bad = !!why || (i > 0 && !!build.blocked(q)); if (bad && i) return;
     const v = makeView(q, holeAxis({ ...q, uid: -1 }, build.axle)), g = new THREE.Group(); g.add(v.group); if (v.head) g.add(v.head);
@@ -278,7 +306,7 @@ function showKit(h: Hit) {
   const r = proposeKit(build, tool, h, mirror), list = [...r.parts, ...r.twin], k = JSON.stringify([list, r.why]) + build.version;
   proposal = { parts: list, ok: !r.why, why: r.why }; hovBox.set(null); ui.hover(r.why ?? r.say, mouse.x, mouse.y, !!r.why); if (k === ghostKey) return;
   ghosts.forEach(g => g.removeFromParent()); ghosts = []; ghostKey = k;
-  const all = [...build.parts, ...list.map((p, i) => ({ ...p, uid: -1 - i }))], axles = new Map(all.filter(p => p.id === 'axle').flatMap(p => cells(p).map(c => [String(c.map(x => x + 0)), p] as const))), phase = r.why ? null : alignTeeth(all);
+  const all = [...build.parts, ...list.map((p, i) => ({ ...p, uid: -1 - i }))], axles = new Map(all.filter(p => p.id === 'axle').flatMap(p => cells(p).map(c => [String(c.map(x => x + 0)), p] as const))), phase = r.why ? null : alignTeeth(all, machine.chains);
   list.forEach((p, i) => {
     const v = makeView(p, holeAxis({ ...p, uid: -1 - i }, axles)), g = new THREE.Group(); g.add(v.group); if (v.head) g.add(v.head);
     for (const s of v.spinners) s.obj.rotation.x = phase?.get(-1 - i) ?? 0;
@@ -294,9 +322,10 @@ function hoverChain() {
   const k = JSON.stringify(list) + build.version;
   if (k !== ghostKey) {
     ghosts.forEach(g => g.removeFromParent()); ghosts = []; ghostKey = k;
-    const all = [...build.parts, ...list];
-    for (const q of list) {
-      const ends = isChain(q) && chainEnds(q, all), g = ends ? fitChain(ends).view.group : makeView(q).group;
+    const added = list.map((q, i) => ({ ...q, uid: -1 - i })), all = [...build.parts, ...added], links = added.flatMap(q => { const e = isChain(q) && chainEnds(q, all); return e ? [{ a: e[0], b: e[1] }] : []; }), phase = alignTeeth(all, [...machine.chains, ...links]);
+    for (const q of added) {
+      const ends = isChain(q) && chainEnds(q, all), v = ends ? null : makeView(q), g = v ? v.group : fitChain(ends as [Part, Part], phase.get((ends as [Part, Part])[0].uid)).group;
+      if (v) for (const s of v.spinners) s.obj.rotation.x = phase.get(q.uid) ?? 0;
       g.traverse(o => { if (o instanceof THREE.Mesh) { o.material = okMat; o.castShadow = o.receiveShadow = false; } }); bench.add(g); ghosts.push(g);
     }
   }
@@ -305,8 +334,8 @@ function hoverChain() {
   if (s && t > 0 && t < 120) {
     const a: V3 = [s.cell[0], s.cell[1] + 0.5, s.cell[2]], b: V3 = [ray.o[0] + ray.d[0] * t, ray.o[1] + ray.d[1] * t + 0.5, ray.o[2] + ray.d[2] * t], d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     if (d > 40) for (let i = 0; i < 3; i++) b[i] = a[i] + ((b[i] - a[i]) * 40) / d;
-    const kind = `${s.axis}|${s.teeth}|${!!r.why}`;
-    if (band?.group.name !== kind) { band?.dispose(); band = new ChainView(s.axis, s.teeth, 8); band.group.name = kind; band.group.traverse(o => { if (o instanceof THREE.Mesh) { o.material = r.why ? badMat : okMat; o.castShadow = o.receiveShadow = false; } }); bench.add(band.group); }
+    const kind = `${s.axis}|${s.teeth}|${s.pitch}|${!!r.why}`;
+    if (band?.group.name !== kind) { band?.dispose(); band = new ChainView(s.axis, s.teeth, 8, undefined, undefined, s.pitch); band.group.name = kind; band.group.traverse(o => { if (o instanceof THREE.Mesh) { o.material = r.why ? badMat : okMat; o.castShadow = o.receiveShadow = false; } }); bench.add(band.group); }
     band.group.visible = d > 0.6; band.lay(a, b, 0, true);
   } else { band?.dispose(); band = null; }
   hovBox.set(!whole && r.start && !r.parts.length && !linkFrom ? h?.part ?? null : null);
@@ -344,31 +373,38 @@ function shockUp(moved: boolean) {
 
 // ---- camera --------------------------------------------------------------------------------------
 const view = { yaw: 0.72, pitch: 0.42, dist: 26, target: new THREE.Vector3(0, 2, 0), at: new THREE.Vector3(0, 2, 0), y: 0.72, p: 0.42, d: 34, touched: -10 };
-const keys = new Set<string>();
+const keys = new Keys();
 const spot = (o: { x: number; y: number }): Ray => {
   const v = new THREE.Vector3((o.x / innerWidth) * 2 - 1, -(o.y / innerHeight) * 2 + 1, 0.5).unproject(camera), c = camera.position, d = v.sub(c).normalize();
   return { o: [c.x, c.y - bench.position.y - 0.5, c.z], d: [d.x, d.y, d.z] };
 };
 const mouse = { x: 0, y: 0, inside: false };
-let press: { x: number; y: number; button: number; moved: boolean; orbit: boolean; stretch: { from: PartSpec; anchor: V3 } | null } | null = null;
+/** An axle that fills the gap it was drawn in has its length from the gap, so the next one shouldn't copy it. */
+function filled(p: PartSpec, anchor: V3) {
+  if (p.id !== 'axle') return false;
+  const d = dirOf(p), on = !!build.blocked({ ...p, n: p.n + 1 }), back = !!build.blocked({ ...p, n: p.n + 1, pos: [p.pos[0] - d[0], p.pos[1] - d[1], p.pos[2] - d[2]] });
+  return p.n === 1 ? on && back : eq(p.pos, anchor) ? on : back;
+}
+let sizing: { uid: number; cell: V3; x: number; y: number } | null = null;
+let press: { x: number; y: number; button: number; moved: boolean; orbit: boolean; stretch: { from: PartSpec; anchor: V3; free: boolean } | null } | null = null;
 
 function hoverHit(): Hit | null { return pick(build, spot(mouse), !!tool.id); }
 function updateHover() {
   if (driving || !mouse.inside || ui.busy || press?.orbit) { if (ghosts.length || hovBox.o.visible) clearGhost(); return; }
-  if (press?.stretch) { const p = press.moved ? stretch(press.stretch.from, press.stretch.anchor, spot(mouse)) : press.stretch.from, why = build.blocked(p); showGhost(p, why); ui.hover(why ?? `Length ${p.n}`, mouse.x, mouse.y, !!why); return; }
+  if (press?.stretch) { const p = press.moved ? stretch(press.stretch.from, press.stretch.anchor, spot(mouse), press.stretch.free) : press.stretch.from, why = build.blocked(p); showGhost(p, why); ui.hover(why ?? `Length ${p.n}`, mouse.x, mouse.y, !!why); return; }
   if (tool.id === 'chain') { hoverChain(); return; }
-  const g = guided(); if (g) { clearGhost(); ui.hover(`Put the ${defOf(g).name.toLowerCase()} here`, mouse.x, mouse.y); return; }
+  const g = guided(); if (g) { clearGhost(); ui.hover(`Put the ${called(g.id)} here`, mouse.x, mouse.y); return; }
   if (tool.id === 'shock') { hoverShock(); return; }
   const h = hoverHit();
   if (tool.id) {
-    if (!h) { clearGhost(); return; }
-    if (kitOf(tool.id)) { showKit(h); return; }
-    const r = held ? carry(build, tool, held, h) : propose(build, tool, h), p = r.part, why = r.why ?? (held?.move && held.twin && build.trial([p, mirrored(p)]) ? 'There is no room for the one on the other side' : null); showGhost(p, why); hovBox.set(null); ui.hover(why, mouse.x, mouse.y, true);
-  } else { hovBox.set(h?.part ?? null); const r = h?.part ? ratios(h.part)[0] : null; ui.hover(h?.part ? defOf(h.part).name + (r ? `: ${r.big.toLowerCase()}` : '') : null, mouse.x, mouse.y); }
+    if (h && kitOf(tool.id)) { showKit(h); return; }
+    const r = join(build, tool.id, h, spot(mouse), !h ? null : held ? carry(build, tool, held, h) : propose(build, tool, h), !!held); if (!r) { clearGhost(); return; }
+    const p = r.part, why = r.why ?? (held?.move && held.twin && build.trial([p, mirrored(p)]) ? 'There is no room for the one on the other side' : null); showGhost(p, why); hovBox.set(null); ui.hover(why ?? r.say, mouse.x, mouse.y, !!why); joinRings.show(r.rings); takes = r.take;
+  } else { hovBox.set(h?.part ?? null); const r = h?.part ? ratios(h.part)[0] : null, no = h?.part && notTouching(build, h.part); ui.hover(h?.part ? defOf(h.part).name + (r ? `: ${r.big.toLowerCase()}` : '') + (no ? `${r ? ', but' : ':'} ${no}` : '') : null, mouse.x, mouse.y); }
 }
 function commit() {
   if (!proposal) return;
-  if (!proposal.ok) { sound.nope(); return; }
+  if (!proposal.ok) { if (takes) { pickTool(takes); sound.pop(); } else sound.nope(); return; }
   const along = held?.move ? follows(held, proposal.parts[0]) : [], put = build.place([...proposal.parts, ...along]); if (!put.length) return;
   if (put.filter(p => p.to).length < along.length) ui.toast(along.some(isChain) ? 'The chain came off' : 'The shock absorber came off', 'It does not reach the new place');
   sound.click(); if (held?.move) { build.joinLast(); tool.color = held.color; held = null; tool.id = ''; clearGhost(); refreshTools(); }
@@ -380,7 +416,40 @@ function removePart(uid: number) {
   if (selected !== null && ids.includes(selected)) selected = null;
   build.remove(ids); sound.pop();
 }
-const removeHovered = () => { const h = pick(build, spot(mouse), false); if (h?.part) removePart(h.part.uid); };
+/** Another size of gear in the same place, and what that does to its neighbours and its chain. The twin does the same. */
+function regear(uid: number, id: string) {
+  const p = part(uid); if (!p) return; const twin = mirror ? twinOf(p) : null, mates = () => build.parts.filter(q => meshes(part(uid)!, q)), was = mates();
+  const why = build.regear(twin ? [uid, twin.uid] : [uid], id); if (why) { sound.nope(); ui.toast(`No room for the ${PARTS[id].name}`, why); return; }
+  const now = mates(), names = (l: Part[]) => [...new Set(l.map(q => defOf(q).name))].join(' and the '), lost = was.filter(q => !now.includes(q)), won = now.filter(q => !was.includes(q));
+  const run = chainOn(build.parts, part(uid)!), ends = run && chainEnds(run, build.parts), stat = ends && chainStat(teethOf(ends[0]), teethOf(ends[1]));
+  sound.click(); if (selected !== null) showSelection();
+  ui.toast(PARTS[id].name, lost.length ? `It no longer touches the ${names(lost)}` : won.length ? `Now it joins the ${names(won)}` : stat ? (stat.big === 'Same speed' ? 'Both ends of the chain turn at the same speed' : `${stat.big}. ${stat.small}`) : '', lost.length ? 3600 : 2200);
+}
+/** Longer or shorter, at the end nearest `at`; without that, at whichever end has room. The twin does the same. */
+function lengthen(uid: number, by: number, at?: V3) {
+  const p = part(uid); if (!p) return; const sizes = sizesOf(p.id); if (sizes.length) { const id = sizes[sizes.indexOf(p.id) + by]; if (id) regear(uid, id); else { sound.nope(); ui.toast(by > 0 ? 'That is the biggest gear' : 'That is the smallest gear', '', 1500); } return; }
+  const twin = mirror ? twinOf(p) : null, tips = (q: PartSpec): V3[] => { const d = dirOf(q); return [q.pos, [q.pos[0] + d[0] * (q.n - 1), q.pos[1] + d[1] * (q.n - 1), q.pos[2] + d[2] * (q.n - 1)]]; }, near = at && dot([at[0] - p.pos[0], at[1] - p.pos[1], at[2] - p.pos[2]], dirOf(p)) < (p.n - 1) / 2 ? -1 : 1;
+  let why: string | null = null;
+  for (const end of at && p.n > 1 ? [near] : [1, -1]) {
+    const ends: { uid: number; end: 1 | -1 }[] = [{ uid, end: end as 1 | -1 }];
+    if (twin) { const [x, y, z] = tips(p)[end > 0 ? 1 : 0]; ends.push({ uid: twin.uid, end: eq(tips(twin)[1], [x, y, -z + 0]) ? 1 : -1 }); }
+    const no = build.resize(ends, by); why ??= no; if (!no) { sound.click(); if (selected !== null) showSelection(); ui.toast(`${defOf(p).name}: ${p.n + by} long`, '', 1100); return; }
+  }
+  sound.nope(); ui.toast(by > 0 ? 'No longer than this' : 'No shorter than this', why ?? '');
+}
+/** The part being pointed at, or else the one that was clicked. Whatever is pointed at has a white box round it. */
+const aimed = () => (mouse.inside ? pick(build, spot(mouse), false)?.part?.uid : undefined) ?? selected;
+function removeAimed(uid = aimed()) {
+  if (held?.move) { // the part in hand is the one being looked at. It is off the bench already, so just let it go
+    const { color, like } = held; held = null; tool.color = color; tool.id = ''; clearGhost(); refreshTools(); sound.pop(); ui.toast(`${defOf(like).name} removed`, 'Undo brings it back'); return;
+  }
+  if (uid === null) { sound.nope(); ui.toast('Nothing to remove here', 'Point at a part first', 1500); return; }
+  removePart(uid); if (linkFrom && !part(linkFrom.uid)) linkFrom = null; if (shockFrom && !build.solid.has(String(shockFrom))) shockFrom = null;
+}
+
+// Once a name has been typed and the mouse is back at work on the bench, the keys belong to the bench again.
+let typedAt = 0, roamed = 0; for (const type of ['focusin', 'input']) document.addEventListener(type, () => { typedAt = performance.now() + (type === 'input' ? 0 : 2500); roamed = 0; });
+function leaveName(by: number) { const e = document.activeElement; if (!(e instanceof HTMLInputElement) || ui.busy || performance.now() - typedAt < 1000) return; roamed += by; if (roamed > 60) e.blur(); }
 
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('pointerdown', e => {
@@ -394,10 +463,10 @@ canvas.addEventListener('pointerdown', e => {
     const stud = studAt(build, hoverHit()); linkDrag = !!stud; linkFresh = false;
     if (shockFrom && !build.solid.has(String(shockFrom))) shockFrom = null;
     if (stud && !shockFrom) { shockFrom = [...stud]; linkFresh = true; }
-  } else if (e.button === 0 && !driving && tool.id && !held && !kitOf(tool.id) && !guided()) { const h = hoverHit(); if (h) { const { part: p, why } = propose(build, tool, h); if (!why && defOf(p).stretch) { const cs = cells(p), near = cs.find(c => eq(c, h.cell)) ?? cs.find(c => eq(c, [h.cell[0] + h.normal[0], h.cell[1] + h.normal[1], h.cell[2] + h.normal[2]])) ?? p.pos; press.stretch = { from: p, anchor: near }; } } }
+  } else if (e.button === 0 && !driving && tool.id && !held && !kitOf(tool.id) && !guided()) { const h = hoverHit(); if (h) { let { part: p, why } = propose(build, tool, h); if (why && PARTS[tool.id].stretch) ({ part: p, why } = propose(build, { ...tool, n: 1 }, h)); if (!why && defOf(p).stretch) { const cs = cells(p), near = cs.find(c => eq(c, h.cell)) ?? cs.find(c => eq(c, [h.cell[0] + h.normal[0], h.cell[1] + h.normal[1], h.cell[2] + h.normal[2]])) ?? p.pos; press.stretch = { from: p, anchor: near, free: p.id === 'beam' || p.id === 'axle' && !h.part }; } } }
 });
 canvas.addEventListener('pointermove', e => {
-  const dx = e.clientX - mouse.x, dy = e.clientY - mouse.y; Object.assign(mouse, { x: e.clientX, y: e.clientY, inside: true });
+  const dx = e.clientX - mouse.x, dy = e.clientY - mouse.y; leaveName(Math.hypot(dx, dy)); Object.assign(mouse, { x: e.clientX, y: e.clientY, inside: true });
   if (!press) return;
   if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 5) { press.moved = true; press.orbit = !press.stretch && !(linkDrag && press.button === 0); }
   if (press.orbit) { view.touched = clock; if (press.button === 1 || e.shiftKey) pan(-dx * view.dist * 0.0014, -dy * view.dist * 0.0014); else { view.yaw += dx * 0.0062; view.pitch = clamp(view.pitch + dy * 0.0052, -0.12, 1.5); if (driving) ride = view.pitch; } }
@@ -409,8 +478,8 @@ canvas.addEventListener('pointerup', e => {
   if (g) { linkFrom = shockFrom = null; putOn([g]); }
   else if (p.button === 0 && tool.id === 'chain') { if (!p.orbit) linkUp(p.moved); }
   else if (p.button === 0 && tool.id === 'shock') { if (!p.orbit) shockUp(p.moved); }
-  else if (p.button === 0 && tool.id && (!p.moved || p.stretch)) { press = { ...p }; updateHover(); press = null; if (p.stretch && p.moved && proposal?.ok) tool.n = proposal.parts[0].n; commit(); }
-  else if (p.button === 0 && !p.moved) { const h = hoverHit(); selected = h?.part?.uid ?? null; showSelection(); } else if (p.button === 2 && !p.moved) removeHovered();
+  else if (p.button === 0 && tool.id && (!p.moved || p.stretch)) { press = { ...p }; updateHover(); press = null; if (p.stretch && p.moved && proposal?.ok && !filled(proposal.parts[0], p.stretch.anchor)) tool.n = proposal.parts[0].n; commit(); }
+  else if (p.button === 0 && !p.moved) { const h = hoverHit(); selected = h?.part?.uid ?? null; showSelection(); } else if (p.button === 2 && !p.moved) { const h = pick(build, spot(mouse), false); if (h?.part || held?.move) removeAimed(h?.part?.uid); }
 });
 canvas.addEventListener('pointercancel', () => { press = null; });
 canvas.addEventListener('pointerleave', () => { if (!press) mouse.inside = false; });
@@ -420,24 +489,29 @@ function pan(x: number, z: number) { const c = Math.cos(view.yaw), s = Math.sin(
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && ui.busy) { ui.close(); return; }
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement; if (typing || ui.busy) return;
-  const k = e.key.toLowerCase(); sound.wake();
+  const k = keys.name(e); sound.wake();
   if (e.metaKey || e.ctrlKey) { if (k === 'z' && !driving) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } else if (k === 'y' && !driving) { e.preventDefault(); redo(); } return; }
   if ([' ', 'tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
   if (!e.repeat && k === ' ') { toggleDrive(); return; }
   if (!e.repeat && k === 'p') { photo(); return; }
   if (!e.repeat && k === 'n') scenery.duskGoal = scenery.duskGoal ? 0 : 1;
-  if (driving) { if (!e.repeat) { if (k === 'e' || k === 'q') { if (sim.shift(k === 'e' ? 1 : -1)) sound.shift(); } if (k === 'backspace') rescue(); if (k === 'c') grab(); if (k === 'j') errands.next(); if (k === 'b') sendBack(); if (k === 'v' || k === 'x' || k === 'z') clutch(k); } keys.add(k); return; }
-  keys.add(k);
+  if (driving) { if (!e.repeat) { if (k === 'e' || k === 'q') { if (sim.shift(k === 'e' ? 1 : -1)) sound.shift(); } if (k === 'backspace') rescue(); if (k === 'c') grab(); if (k === 'j') errands.next(); if (k === 'b') sendBack(); if (k === 'v' || k === 'x' || k === 'z') clutch(k); } keys.press(e); return; }
+  keys.press(e);
   if (k === 'escape') { if (linkFrom || shockFrom) { linkFrom = shockFrom = null; clearGhost(); } else if (tool.id) pickTool(null); else { selected = null; showSelection(); } }
   else if (k === 'enter' && guide.on) { e.preventDefault(); placeStep(); }
-  else if ((k === 'g' || k === 'f') && !held) { const h = selected !== null ? null : pick(build, spot(mouse), false), uid = selected ?? h?.part?.uid; if (uid !== undefined && uid !== null) pickUp(uid, k === 'g', h?.cell); }
+  else if ((k === 'g' || k === 'f') && !held) { const uid = aimed(), h = mouse.inside ? pick(build, spot(mouse), false) : null; if (uid !== null) pickUp(uid, k === 'g', h?.part?.uid === uid ? h.cell : undefined); }
   else if (k === 'r') { tool.turn++; } else if (k === 'm') { mirror = !mirror; keep('mirror', mirror); status(); } else if (k === 'z') { testing = !testing; status(); }
-  else if (k === 'x' || k === 'backspace' || k === 'delete') { if (selected !== null && !tool.id) removePart(selected); else removeHovered(); }
-  else if (k === 'q' || k === 'e') { const s = PARTS[tool.id]?.stretch; if (s) tool.n = clamp(tool.n + (k === 'e' ? 1 : -1), s.min, s.max); }
+  else if (k === 'x' || k === 'backspace' || k === 'delete') { if (!e.repeat) removeAimed(); }
+  else if ((k === 'q' || k === 'e') && !tool.id) {
+    // A part that shrinks away from under a mouse that has not moved is still the one that is meant.
+    if (!sizing || sizing.x !== mouse.x || sizing.y !== mouse.y || !part(sizing.uid)) { const h = pick(build, spot(mouse), false); sizing = h?.part ? { uid: h.part.uid, cell: h.cell, x: mouse.x, y: mouse.y } : null; }
+    const uid = selected ?? sizing?.uid; if (uid !== undefined) lengthen(uid, k === 'e' ? 1 : -1, sizing?.uid === uid ? sizing.cell : undefined);
+  }
+  else if (k === 'q' || k === 'e') { const s = PARTS[tool.id]?.stretch, sizes = held || !tool.id || !PARTS[tool.id] ? [] : sizesOf(tool.id), next = sizes[sizes.indexOf(tool.id) + (k === 'e' ? 1 : -1)]; if (next) pickTool(next); if (s) tool.n = clamp(tool.n + (k === 'e' ? 1 : -1), s.min, s.max); }
   else if (k === 'tab') { const i = CATS.findIndex(c => c[0] === cat); cat = CATS[(i + (e.shiftKey ? CATS.length - 1 : 1)) % CATS.length][0]; refreshTools(); }
-  else if (/^[1-9]$/.test(k)) { const p = trayOf(cat)[+k - 1]; if (p) pickTool(p.id); }
+  else if (/^[1-9]$/.test(k)) { const p = trayOf(cat, also())[+k - 1]; if (p) pickTool(p.id); }
 });
-addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
+addEventListener('keyup', e => keys.release(e));
 addEventListener('blur', () => keys.clear());
 addEventListener('beforeunload', () => { putDown(); keep('bench', build.serialize()); });
 
@@ -472,7 +546,7 @@ function clutch(key: 'v' | 'x' | 'z') {
   if (!stuck && seized(sim)) ui.toast('Everything locked up', `The clutch now joins gears that fight each other. Press ${key.toUpperCase()} to open it again`);
 }
 function stopDriving() {
-  driving = false; sound.engines([]); bodyGroups.forEach(g => g.removeFromParent()); bodyGroups = []; puffs.forEach(p => { p.life = 0; });
+  driving = false; sound.engines([]); bodyGroups.forEach(g => g.removeFromParent()); bodyGroups = []; puffs.clear();
   sim.free(); sim = new Sim(RAPIER); errands.begin(sim); card.hide(); scenery.grid.visible = true; frameBench(); keys.clear(); view.pitch = parked.pitch; view.yaw = parked.yaw + Math.round((view.yaw - parked.yaw) / (Math.PI * 2)) * Math.PI * 2; // the short way round
   rebuildViews(); ui.mode(false, !build.parts.length, []); guide.show(true); notes();
 }
@@ -572,7 +646,7 @@ function discover(dt: number, at: V3, speed: number) {
   if (Math.hypot(at[0], at[2]) > 5) moved = true;
   if (moved && Math.hypot(at[0], at[2]) > 26) feat('roll');
   if (speed > 25) feat('fast');
-  airtime = sim.wheels.length && sim.wheels.every(w => !w.grounded) && clock - started > 2 && sim.bodies[machine.main].isMoving() && speed > 3 ? airtime + dt : 0; if (airtime > 1) feat('air');
+  airtime = sim.wheels.length && sim.wheels.every(w => !w.grounded) && clock - started > 2 && sim.bodies[machine.main].isMoving() && speed > 3 ? airtime + dt : 0; if (airtime > 0.7) feat('air');
   if (Math.hypot(at[0] + 4, at[2] + 52) < 5 && speed < 1) feat('summit');
   if (at[1] - groundAt(at[0], at[2]) > 15) feat('fly');
   const down = (kind: string, test: (up: number, dy: number) => boolean) => sim.props.filter(p => p.def.kind === kind).every(p => { const t = p.body!.translation(), r = p.body!.rotation(), up = qrot([r.x, r.y, r.z, r.w], [0, 1, 0])[1]; return test(up, t.y - p.def.pos[1]); });
@@ -581,28 +655,21 @@ function discover(dt: number, at: V3, speed: number) {
 }
 
 // ---- smoke ----------------------------------------------------------------------------------------
-const soft = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(0.45, 'rgba(255,255,255,.55)'); f.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
-const puffs = Array.from({ length: 110 }, () => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: soft, transparent: true, opacity: 0, depthWrite: false })); o.visible = false; scene.add(o); return { o, life: 0, span: 1, thick: 0, v: new THREE.Vector3() }; });
-let nextPuff = 0, puffClock = 0;
-const spread = (n: number) => (Math.random() - 0.5) * n;
-function puff(at: THREE.Vector3, color: string, span: number, thick: number, rise: number, wide: number) {
-  const p = puffs[nextPuff++ % puffs.length]; p.life = 1; p.span = span; p.thick = thick; p.o.material.color.set(color); p.o.position.copy(at); p.v.set(spread(wide), rise * (0.8 + Math.random() * 0.5), spread(wide));
-}
+let puffClock = 0;
 function smoke(dt: number) {
   puffClock += dt;
   if (driving && puffClock > 0.09) {
     puffClock = 0; dust();
-    for (const e of sim.engines) { const v = views.get(e.part.uid); if (v?.smoke && Math.random() < 0.25 + e.load * 0.75) puff(v.group.localToWorld(P0.set(...v.smoke)), '#f6f1ea', 1.3, 0.6, 1.8, 0.6); }
+    for (const e of sim.engines) { const v = views.get(e.part.uid); if (v?.smoke && Math.random() < 0.25 + e.load * 0.75) puffs.add(v.group.localToWorld(P0.set(...v.smoke)), '#f6f1ea', 1.3, 0.6, 1.8, 0.6); }
   }
-  const dim = 1 - scenery.dusk * 0.7;
-  for (const p of puffs) { p.life -= dt / p.span; p.o.visible = p.life > 0; if (p.life <= 0) continue; p.o.position.addScaledVector(p.v, dt); p.v.multiplyScalar(1 - dt * 0.8); p.o.scale.setScalar(0.7 + (1 - p.life) * 2.1); p.o.material.opacity = p.life * p.thick * dim; }
+  puffs.update(dt, 1 - scenery.dusk * 0.55);
 }
 /** Fast or spinning wheels kick up a little dust, except on the deck. */
 function dust() {
   for (const w of sim.wheels) {
     if (!w.grounded || Math.random() > clamp((speedNow - 6) / 22, 0, 0.7) + (w.slip > 3 ? 0.4 : 0)) continue;
     const b = sim.pose(w.body), at = qrot(b.q, w.centre), x = b.p[0] + at[0], z = b.p[2] + at[2]; if (Math.abs(x) < 17.5 && Math.abs(z) < 14.5) continue;
-    puff(P0.set(x, b.p[1] + at[1] - w.r + 0.6, z), '#ead8b4', 0.8, 0.5, 1.1, 1.4);
+    puffs.add(P0.set(x, b.p[1] + at[1] - w.r + 0.6, z), '#ead8b4', 0.8, 0.5, 1.1, 1.4);
   }
 }
 
@@ -633,13 +700,17 @@ const homes = new WeakMap<Part, THREE.Matrix4>();
 function makeHome(p: Part) { let m = homes.get(p); if (!m) { const v = makeView(p); v.group.updateMatrix(); homes.set(p, m = v.group.matrix.clone()); } return m; }
 let speedNow = 0, homing = false;
 
-/** On a slow computer, draw fewer pixels rather than fewer frames. */
-let sharp = Math.min(devicePixelRatio, 2), slow = 0, frames = 0;
-function settle(gap: number) {
-  if (gap > 0.25 || document.hidden) { slow = frames = 0; return; } // a pause, not a slow frame
-  slow += gap; if (++frames < 90) return;
-  if (slow / frames > 0.027 && sharp > 0.7) { sharp = Math.max(0.7, sharp * 0.8); renderer.setPixelRatio(sharp); }
-  slow = frames = 0;
+/** On a slow computer, draw less rather than fewer frames. */
+function settle(gap: number) { if (!quality.frame(gap, document.hidden)) return; if (quality.trimmed) { scenery.trim(); renderer.shadowMap.needsUpdate = true; } resize(); }
+let drawn = 0;
+/** One frame. The shadows are drawn again when the machine or the light moved, and for the rest of the meadow only now and then. */
+function draw() {
+  scene.updateMatrixWorld(); const moved = hull.sync(), slid = scenery.slid; for (const w of world) w.sync(); shadeUnder();
+  const dark = scenery.dusk > 0.02; if (lamplight[0].visible !== dark) for (const l of lamplight) l.visible = dark;
+  // Lamps need shaders of their own. Making them ahead of time, while nothing much happens, saves a hitch at the first dusk.
+  if (++drawn === 90 && !dark) { for (const l of lamplight) l.visible = true; renderer.compileAsync(scene, camera).catch(() => {}); for (const l of lamplight) l.visible = false; }
+  if (moved || slid || drawn < 4 || drawn % (driving ? 2 : 4) === 0) renderer.shadowMap.needsUpdate = true;
+  renderer.render(scene, camera);
 }
 function tick(now: number) {
   settle((now - last) / 1000); const dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt; gamepad(dt); guide.pulse(clock);
@@ -684,16 +755,16 @@ function tick(now: number) {
 
   LENS.emissiveIntensity = 0.5 + scenery.glow * 0.8;
   const lamps = build.parts.filter(p => p.id === 'lamp').slice(0, 2);
-  headlights.forEach((l, i) => { const p = lamps[i], v = p && views.get(p.uid); l.intensity = v ? smooth(0.2, 1, scenery.dusk) * 190 : 0; if (v) { v.group.updateWorldMatrix(true, false); l.position.copy(v.group.localToWorld(P0.set(0.5, 0.1, 0))); l.target.position.copy(v.group.localToWorld(P0.set(12, -1.6, 0))); l.target.updateMatrixWorld(); } });
+  headlights.forEach((l, i) => { const p = lamps[i], v = p && views.get(p.uid); l.intensity = v ? smooth(0.2, 1, scenery.dusk) * 135 : 0; if (v) { v.group.updateWorldMatrix(true, false); l.position.copy(v.group.localToWorld(P0.set(0.5, 0.1, 0))); l.target.position.copy(v.group.localToWorld(P0.set(12, -1.6, 0))); l.target.updateMatrixWorld(); } });
   scenery.update(dt, clock, view.at, sim, camera.position.distanceTo(view.at)); course.update(dt, clock, rings.hit, scenery.dusk); pond.update(dt, clock, driving ? [view.at.x, view.at.z] : null);
   neighbours.update(dt, clock, sim, errands, driving, uid => views.get(uid), camera.position, scenery.glow, scenery.dusk);
-  renderer.render(scene, camera);
+  draw(); if (drawn === 1) document.getElementById('hello')?.classList.add('gone');
   requestAnimationFrame(tick);
 }
 
 /** Save the view as a picture, without panels or helper lines. */
 function photo() {
-  const hidden = [scenery.grid, selBox.o, hovBox.o, ...ghosts].filter(o => o.visible); hidden.forEach(o => { o.visible = false; }); guide.show(false);
+  const hidden = [scenery.grid, selBox.o, hovBox.o, joinRings.o, ...ghosts].filter(o => o.visible); hidden.forEach(o => { o.visible = false; }); guide.show(false);
   const ratio = renderer.getPixelRatio(); renderer.setPixelRatio(Math.max(ratio, 2)); renderer.render(scene, camera); const url = renderer.domElement.toDataURL('image/png'); renderer.setPixelRatio(ratio);
   hidden.forEach(o => { o.visible = true; }); guide.show(!driving); renderer.render(scene, camera);
   const a = document.createElement('a'); a.href = url; a.download = `${build.name.replace(/[^\w -]+/g, '').trim() || 'machine'}.png`; a.click(); sound.shift(); ui.flash(); ui.toast('Picture saved', 'Look in your downloads');

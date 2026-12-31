@@ -2,15 +2,17 @@ import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Quat, V3 } from './math.ts';
 import { ROTS, add, axisOf, clamp, cross, dot, len, mul, norm, qinv, qmul, qrot, signOf, sub } from './math.ts';
 import type { Part } from './build.ts';
-import { cells, defOf, dirOf, discRadius } from './build.ts';
+import { bladesOf, cells, defOf, dirOf, discRadius } from './build.ts';
 import type { WormLock } from './angled.ts';
 import { wormLocks } from './angled.ts';
 import type { Machine } from './drivetrain.ts';
 import { Drive } from './drivetrain.ts';
 import { GEARS, HINGE_LIMIT, SERVO_ANGLES, SLIDE_LEAD, SLIDE_TRAVEL } from './parts.ts';
-import { SHOCK_DAMP, SHOCK_PUSH, SHOCK_SAG, SHOCK_STRETCH, shockTravel } from './shock.ts';
+import { SHOCK_DAMP, SHOCK_EASY, SHOCK_PUSH, SHOCK_SLACK, shockSag, shockTravel } from './shock.ts';
 import { steeringSense } from './steering.ts';
+import { turning } from './direction.ts';
 import { Spd } from './solver.ts';
+import { GRIP, HUB, PLAIN, ROLLING, STEER_GRIP, bite, braking, bumpStop, give } from './tyre.ts';
 import type { Pose } from './cargo.ts';
 import { Grip, STRENGTH, reel, turnBetween } from './cargo.ts';
 import { ARCH } from './course.ts';
@@ -18,14 +20,14 @@ import type { Prop } from './world.ts';
 import { CELLS, HEIGHTS, LANTERNS, PROPS, SIZE, TREES } from './world.ts';
 
 /** Push of the air on one square stud at one stud per second, how far a curved wing is tipped into the wind, and how much a flap may tip. */
-const AIR = 0.2, CURVE = 0.12, FLAP_MAX = 0.5, FLAP_BITE = 3;
+const AIR = 0.38, CURVE = 0.12, FLAP_MAX = 0.5, FLAP_BITE = 3;
 
 type Rapier = typeof RAPIER_NS;
-export const H = 1 / 120, GRAVITY = 12;
-const ITER = 24, GRIP = 1.15, STEER_GRIP = 1.7, STEER_MAX = 0.6;
+export const H = 1 / 120, GRAVITY = 20;
+const ITER = 24, STEER_MAX = 0.6;
 const WORLD = (1 << 16) | 0xffff, MACHINE = (2 << 16) | 0xffff, RAY = (2 << 16) | 1;
 const ZERO: V3 = [0, 0, 0];
-const GIVE = 0.1, SERVO_TORQUE = 900, SERVO_SPEED = 2.6, MOST_EXACT = 180;
+const SERVO_TORQUE = 1500, HOLD = 4200, COAST = 3, SERVO_SPEED = 2.6, MOST_EXACT = 180;
 
 export interface Input { drive: number; steer: number; a: number; b: number; c: number; brake: boolean }
 export const idle = (): Input => ({ drive: 0, steer: 0, a: 0, b: 0, c: 0, brake: false });
@@ -46,18 +48,20 @@ export interface Wheel {
   steered: boolean;
   /** carried by a homemade arm rather than the frame or a hub */
   arm: boolean; spot: V3 | null;
+  /** weight on it a moment ago */ press: number;
 }
 export interface Engine { part: Part; node: number; sign: number; side: number; speed: number; load: number }
 /** One stud of wing or flap. */
 interface Strip { body: number; at: V3; up: V3; chord: V3; area: number; drag: number; flap: Flap | null }
 /** How much each flap helps to pitch, bank and turn, from where it sits; `tip` is its angle now. */
 export interface Flap { part: Part; pitch: number; bank: number; turn: number; tip: number }
-interface JointState { j: Machine['joints'][number]; anchor: V3; axis: V3; value: number; offset: number; /** servos: which way answers the key, how far, and where it is heading */ sign: number; most: number; goal: number }
+interface JointState { j: Machine['joints'][number]; anchor: V3; axis: V3; value: number; offset: number; /** servos: which way answers the key, how far, and where it is heading */ sign: number; most: number; goal: number;
+  /** what the joint carries now: the push and the twist on the piece at its yellow face, in world directions */ force: V3; twist: V3 }
 /** `value` is its length now; it was built at `length`. */
-export interface ShockState { s: Machine['shocks'][number]; la: V3; lb: V3; length: number; value: number }
+export interface ShockState { s: Machine['shocks'][number]; la: V3; lb: V3; length: number; value: number; /** how hard it pushes its ends apart now */ force: number }
 
 /** How much turning force a differential passes across by friction. Little enough that a wheel on ice still needs the lock. */
-const DIFF_GRIP = 10;
+const DIFF_GRIP = 24;
 export class Sim {
   R: Rapier; world: RAPIER_NS.World;
   props: { def: Prop; body: RAPIER_NS.RigidBody | null }[] = [];
@@ -72,12 +76,16 @@ export class Sim {
   /** How far the picture is between the last two steps; only used for drawing. */
   alpha = 1;
   flaps: Flap[] = [];
+  /** How hard each body was hit in the last step: mass times the sudden change of speed, over the time of the step. */
+  struck: number[] = [];
   private strips: Strip[] = [];
   private rise = 0;
   private worms: WormLock[] = [];
   private propPrev: (Pose | null)[] = [];
   /** Seconds left for a machine that was just put down to find its height. */
   private fresh = 0;
+  /** Seconds it has been standing without being asked to do anything. */
+  private still = 0;
   private gripped: [Wheel, Row, Row, Row][] = [];
   private fans: { part: Part; node: number; body: number; at: V3; axis: V3 }[] = [];
   private balloons: { body: number; at: V3; lift: number }[] = [];
@@ -96,7 +104,7 @@ export class Sim {
       c.setFriction(0.6).setCollisionGroups(WORLD).setRestitution(def.kind === 'ball' ? 0.5 : 0);
       const q = propQuat(def), rot = { x: q[0], y: q[1], z: q[2], w: q[3] };
       if (def.mass) {
-        const b = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...def.pos).setRotation(rot).setAngularDamping(0.4).setLinearDamping(0.1).setSleeping(true));
+        const b = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...def.pos).setRotation(rot).setAngularDamping(def.kind === 'ball' ? 1.2 : 0.4).setLinearDamping(0.1).setSleeping(true));
         this.world.createCollider(c.setMass(def.mass), b); this.props.push({ def, body: b });
       } else { this.world.createCollider(c.setTranslation(...def.pos).setRotation(rot)); this.props.push({ def, body: null }); }
     }
@@ -110,7 +118,7 @@ export class Sim {
     this.grip.clear();
     for (const b of this.bodies) world.removeRigidBody(b);
     this.m = m; this.wheels = []; this.engines = []; this.joints = []; this.shocks = []; this.gripped = []; this.fresh = 1.2; this.fans = []; this.balloons = []; this.strips = []; this.flaps = []; this.rise = 0;
-    this.steer = 0; this.gear = 1;
+    this.steer = 0; this.gear = 1; this.still = 0;
     const drive = this.drive = new Drive(m);
     this.angle = m.nodes.map(() => 0);
     this.worms = wormLocks(m);
@@ -139,11 +147,11 @@ export class Sim {
     for (const p of list) {
       const body = m.bodyOf.get(p.uid)!, hub = m.hubOf.get(p.uid) ?? null, soft = !!hub;
       const share = mass(group[body]) / list.filter(q => group[m.bodyOf.get(q.uid)!] === group[body]).length;
-      const f = 2 * Math.PI * (soft ? 1.45 : 4.5);
+      const s = soft ? HUB : PLAIN, f = 2 * Math.PI * s.bounce;
       const a: V3 = [0, 0, 0]; a[axisOf(dirOf(p))] = 1;
       this.wheels.push({ part: p, node: m.shaft(p.uid, 0), body, r: defOf(p).wheel!.r, centre: local(p.pos), axis: a, hub,
         steerSign: hub?.id === 'steer' ? (along(hub.pos) >= mid - 0.01 ? 1 : -1) : 0,
-        load: share * GRAVITY, stiff: share * f * f, damp: 2 * (soft ? 0.4 : 0.55) * share * f, reach: soft ? 0.7 : 0.35, lift: 0, grounded: false, slip: 0, steered: swung.has(p.uid), arm: exact && body !== m.main && !hub, spot: null });
+        load: share * GRAVITY, stiff: share * f * f, damp: 2 * s.damp * share * f, reach: s.reach, lift: 0, grounded: false, slip: 0, steered: swung.has(p.uid), arm: exact && body !== m.main && !hub, spot: null, press: share * GRAVITY });
     }
     for (const p of m.parts) {
       const def = defOf(p);
@@ -151,25 +159,7 @@ export class Sim {
       if (def.lift) this.balloons.push({ body: m.bodyOf.get(p.uid)!, at: add(local(p.pos), [0, 2.6, 0]), lift: def.lift });
     }
     this.rig();
-    // Work out which way each engine must turn to go forwards, so W always means "go".
-    const com = this.centre();
-    for (const p of m.parts) {
-      const def = defOf(p);
-      if (!def.engine) continue;
-      const node = m.shaft(p.uid, 0), e = this.reach(node);
-      let go = 0, yaw = 0;
-      const push = (at: V3, f: V3) => { go += dot(f, fwd) + f[1] * 0.6; yaw += cross(sub(at, com), f)[1] / Math.max(1, Math.hypot(at[0] - com[0], at[2] - com[2])); };
-      for (const w of this.wheels) push(w.centre, mul(cross([0, 1, 0], w.axis), -e[w.node] * w.r));
-      for (const f of this.fans) push(f.at, mul(f.axis, e[f.node]));
-      const reverse = p.channel === 'drive' && go < -1e-9 ? -1 : 1;
-      // Other channels: positive input lifts if there is a propeller on the shaft, else turns about the engine's own axis.
-      const lift = this.fans.reduce((s, f) => s + e[f.node] * f.axis[1], 0);
-      const natural = p.channel === 'drive' ? reverse : Math.abs(lift) > 1e-9 ? Math.sign(lift) : signOf(dirOf(p));
-      const sign = p.spin === 'cw' ? 1 : p.spin === 'ccw' ? -1 : natural;
-      const steers = m.parts.some(q => q.id === 'steer') || m.joints.some(j => j.part.channel === 'steer' && sense.get(j.part.uid)?.wheels.size);
-      const side = !steers && def.engine.reversible && p.channel === 'drive' && Math.abs(yaw) > 0.35 * Math.abs(go) ? Math.sign(yaw) * sign : 0;
-      this.engines.push({ part: p, node, sign, side, speed: 0, load: 0 });
-    }
+    for (const { sure: _, ...t } of turning(m, drive, fwd, this.centre(), sense)) this.engines.push({ ...t, speed: 0, load: 0 });
     const v = (a: V3) => ({ x: a[0], y: a[1], z: a[2] });
     for (const j of m.joints) {
       const reach = j.kind === 'hinge' ? 0 : defOf(j.part).cells.length - 0.5, anchor = add(local(j.part.pos), mul(j.dir, reach));
@@ -177,9 +167,9 @@ export class Sim {
       const d = j.kind !== 'slide' ? R.JointData.revolute(v(anchor), v(anchor), v(axis)) : R.JointData.prismatic(v(anchor), v(anchor), v(axis));
       world.createImpulseJoint(d, this.bodies[j.a], this.bodies[j.b], true).setContactsEnabled(false);
       this.joints.push({ j, anchor, axis: j.kind !== 'slide' ? axis : j.dir, value: 0, offset: 0,
-        sign: (sense.get(j.part.uid)?.sign ?? 1) * (j.part.spin === 'ccw' ? -1 : 1), most: (SERVO_ANGLES[j.part.tune ?? 0] * Math.PI) / 180, goal: 0 });
+        sign: (sense.get(j.part.uid)?.sign ?? 1) * (j.part.spin === 'ccw' ? -1 : 1), most: (SERVO_ANGLES[j.part.tune ?? 0] * Math.PI) / 180, goal: 0, force: ZERO, twist: ZERO });
     }
-    for (const s of m.shocks) { const la = local(s.part.pos), length = len(s.part.to!); this.shocks.push({ s, la, lb: add(la, s.part.to!), length, value: length }); }
+    for (const s of m.shocks) { const la = local(s.part.pos), length = len(s.part.to!); this.shocks.push({ s, la, lb: add(la, s.part.to!), length, value: length, force: 0 }); }
     this.grip.fit(m, this.bodies);
     this.snapshot();
   }
@@ -215,7 +205,7 @@ export class Sim {
         const t = Math.abs(dot(chord, fwd)) > 0.5 ? cross(sub(mid, com), up) : ZERO;
         this.flaps.push(flap = { part: p, pitch: dot(t, side), bank: -dot(t, fwd), turn: t[1], tip: 0 });
       }
-      for (let i = 0; i < p.n; i++) this.strips.push({ body: m.bodyOf.get(p.uid)!, at: add(local(p.pos), mul(dirOf(p), i)), up, chord, area: air.chord * (flap ? FLAP_BITE : 1), drag: flap ? 0.02 : 0.005, flap });
+      for (let i = 0; i < p.n; i++) this.strips.push({ body: m.bodyOf.get(p.uid)!, at: add(local(p.pos), mul(dirOf(p), i)), up, chord, area: air.chord * (flap ? FLAP_BITE : 1), drag: flap ? 0.007 : 0.004, flap });
     }
     for (const k of ['pitch', 'bank', 'turn'] as const) { const most = Math.max(1, ...this.flaps.map(f => Math.abs(f[k]))); for (const f of this.flaps) f[k] /= most; }
   }
@@ -225,7 +215,7 @@ export class Sim {
     const bank = Math.atan2(side[1], up[1]), climb = Math.asin(clamp(f[1], -1, 1));
     // Hands off: lift the nose while rolling, so a running start becomes a take-off, then ease into level flight. Slow machines dip to keep their speed.
     const rolling = this.wheels.some(w => w.grounded); this.rise = rolling ? 0.17 : Math.max(0, this.rise - 0.02 * H);
-    const aim = input.a ? input.a * 0.42 : this.rise - (rolling ? 0 : clamp(s.v[1] / v - this.rise, 0, 0.2)), dip = rolling ? 0 : clamp((15 - v) * 0.03, 0, 0.16);
+    const aim = input.a ? input.a * 0.42 : this.rise - (rolling ? 0 : clamp(s.v[1] / v - this.rise, 0, 0.2)), dip = rolling ? 0 : clamp((16 - v) * 0.06, 0, 0.26);
     const pitch = 2.4 * (aim + Math.abs(input.steer) * 0.22 - dip - climb) - 0.6 * dot(s.w, side);
     const roll = 1.3 * (input.steer * 1.05 - bank) + 0.35 * dot(s.w, f);
     const turn = 0.5 * input.steer + 0.5 * (clamp(GRAVITY * Math.tan(clamp(bank, -1, 1)) / v, -1, 1) - dot(s.w, up));
@@ -249,7 +239,7 @@ export class Sim {
       world.createCollider(c.setTranslation(...at).setMass(mass).setFriction(0.45).setCollisionGroups(MACHINE), b);
     if (def.layer === 'spin') {
       const loose = m.nodes[m.shaft(p.uid, 0)].loose, r = discRadius(def);
-      const rr = def.wheel && !loose ? r - (m.hubOf.has(p.uid) ? 0.6 : 0.3) : loose ? r - 0.05 : r * 0.75;
+      const rr = def.wheel && !loose ? Math.max(0.35, r - (m.hubOf.has(p.uid) ? HUB : PLAIN).reach) : loose ? r - 0.05 : r * 0.75;
       const q = a === 1 ? [0, 0, 0, 1] : a === 0 ? [0, 0, Math.SQRT1_2, Math.SQRT1_2] : [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
       const c = R.ColliderDesc.cylinder((def.wheel?.w ?? 0.6) / 2, rr).setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] });
       put(c, local(p.pos), def.mass).setFriction(loose ? 0.8 : 0.1);
@@ -285,18 +275,6 @@ export class Sim {
     D.rebuild();
     return list;
   }
-  /** What an engine turns. If an open clutch cuts it off, look past that clutch, so W still means forwards once it joins. */
-  private reach(node: number): number[] {
-    const D = this.drive!, e = D.effect(node), counts = (x: number[]) => this.wheels.some(w => Math.abs(x[w.node]) > 1e-9) || this.fans.some(f => Math.abs(x[f.node]) > 1e-9);
-    if (!D.clutches.size || counts(e)) return e;
-    const uids = [...D.clutches.keys()];
-    for (const pick of [uids, ...uids.map(u => [u])]) {
-      const other = new Drive(this.m!); for (const u of pick) other.clutches.set(u, true);
-      other.rebuild(); const f = other.effect(node); if (counts(f)) return f;
-    }
-    return e;
-  }
-
   step(input: Input) {
     const m = this.m, D = this.drive;
     if (!m || !D) { this.world.step(); return; }
@@ -334,13 +312,15 @@ export class Sim {
       if (!s.reversible) u = Math.max(0, u);
       e.load = Math.abs(u);
       const dir = e.sign * Math.sign(u);
-      if (!u) { engineRows.push([e, shaft(e.node, { lo: -s.hold * H, hi: s.hold * H }), 0]); continue; }
+      // An electric motor holds still when idle, but once it is turning it lets the machine roll on.
+      const rest = s.reversible && ch === 'drive' ? COAST + (s.hold - COAST) / (1 + (speed[e.node] / 2) ** 4) : s.hold;
+      if (!u) { engineRows.push([e, shaft(e.node, { lo: -rest * H, hi: rest * H }), 0]); continue; }
       // Torque fades to nothing at top speed; that slope is what makes this stable at any gearing.
       const slope = s.torque / (s.speed * (s.reversible ? 1 : 0.35));
       const lim = s.torque * (s.reversible ? 1 : u) * H, back = (s.reversible ? s.torque : s.hold) * H;
       engineRows.push([e, shaft(e.node, { gamma: 1 / (H * slope), bias: -dir * s.speed * (s.reversible ? Math.abs(u) : 1), lo: dir > 0 ? -back : -lim, hi: dir > 0 ? lim : back }), dir]);
     }
-    for (const w of m.nodes.keys()) shaft(w, { lo: -0.35 * H, hi: 0.35 * H }); // bearing friction
+    const rub = m.nodes.map(() => 0.35); // friction on every shaft: its bearings, and further down also brakes and rolling tyres
     for (const p of m.parts) if (p.id === 'worm') shaft(m.shaft(p.uid, 0), { lo: -4 * H, hi: 4 * H });
     // Friction inside a differential passes a little of the turning force to the other side, so one wheel in the air does not take all of it.
     for (const p of m.parts) if (p.id === 'diff') {
@@ -350,9 +330,14 @@ export class Sim {
 
     // ---- air ---------------------------------------------------------------------------------
     for (const f of this.fans) {
-      const w = speed[f.node], s = S[f.body], { push: thrust = 0.4, load = 0.22 } = defOf(f.part).prop!;
-      push(s, world(s, f.at), mul(qrot(s.q, f.axis), thrust * w * Math.abs(w) * H));
-      shaft(f.node, { gamma: 1 / (H * (0.05 + load * Math.abs(w))) });
+      const w = speed[f.node], s = S[f.body], { push: thrust = 0.4, load = 0.36, screw = 2.2 } = defOf(f.part).prop!;
+      // The faster it already moves through the air, the less it has to push against.
+      const at = world(s, f.at), ax = qrot(s.q, f.axis), k = thrust * Math.abs(w) * H, r = sub(at, s.com), t = cross(r, ax);
+      const along = dot(add(s.v, cross(s.w, r)), ax), most = 1 + (k / screw) * (s.im + dot(t, turn(s, t)));
+      push(s, at, mul(ax, (k * (w * bladesOf(f.part) - along / screw)) / most));
+      // The air holds the blades back, and through shaft and engine that twists the machine the other way.
+      const by = m.drivenFrom.get(f.node) ?? f.body;
+      row(-1, ZERO, ZERO, by, ZERO, qrot(S[by].q, f.axis), f.node, 1, { gamma: 1 / (H * (0.05 + load * Math.abs(w))) });
     }
     if (this.flaps.length) this.trim(S[m.main], input);
     const nose = this.forward();
@@ -371,11 +356,13 @@ export class Sim {
     const firm = (_: Row) => { if (exact && rigid.length < MOST_EXACT) rigid.push(rows.pop()!); };
 
     // ---- turntables and actuators --------------------------------------------------------------
+    const felt: [JointState, Row[], Row[]][] = [];
     for (const js of this.joints) {
+      const pushes: Row[] = [], twists: Row[] = []; felt.push([js, pushes, twists]);
       const { j } = js, A = S[j.a], B = S[j.b], at = world(A, js.anchor), ax = qrot(A.q, js.axis);
       const ra = sub(at, A.com), rb = sub(world(B, js.anchor), B.com), t1 = norm(cross(ax, Math.abs(ax[1]) < 0.8 ? [0, 1, 0] : [1, 0, 0])), t2 = cross(ax, t1);
-      const point = (d: V3, o: Partial<Row> = {}, node = -1, c = 0) => row(j.a, mul(d, -1), mul(cross(ra, d), -1), j.b, d, cross(rb, d), node, c, o);
-      const twist = (d: V3, o: Partial<Row> = {}, node = -1, c = 0) => row(j.a, ZERO, mul(d, -1), j.b, ZERO, d, node, c, o);
+      const point = (d: V3, o: Partial<Row> = {}, node = -1, c = 0) => { pushes.push(row(j.a, mul(d, -1), mul(cross(ra, d), -1), j.b, d, cross(rb, d), node, c, o)); return pushes.at(-1)!; };
+      const twist = (d: V3, o: Partial<Row> = {}, node = -1, c = 0) => { twists.push(row(j.a, ZERO, mul(d, -1), j.b, ZERO, d, node, c, o)); return twists.at(-1)!; };
       firm(point(t1)); firm(point(t2)); firm(twist(t1)); firm(twist(t2));
       if (j.kind === 'hinge') {
         firm(point(ax));
@@ -392,29 +379,30 @@ export class Sim {
         firm(point(ax));
         const goal = this.angle[j.node] - js.offset, err = js.value - goal;
         if (Math.abs(err) > 0.5) js.offset += Math.sign(-err) * (Math.abs(err) - 0.5); // clutch slips rather than breaks
-        twist(ax, { bias: clamp(err, -0.5, 0.5) * 12, lo: -2500 * H, hi: 2500 * H }, j.node, -1);
+        twist(ax, { bias: clamp(err, -0.5, 0.5) * 12, lo: -HOLD * H, hi: HOLD * H }, j.node, -1);
       } else {
         twist(ax);
         const lead = SLIDE_LEAD * signOf(j.dir), goal = this.angle[j.node] * lead - js.offset, err = js.value - goal;
         if (Math.abs(err) > 0.3) js.offset += Math.sign(-err) * (Math.abs(err) - 0.3);
-        point(ax, { bias: clamp(err, -0.3, 0.3) * 12, lo: -2500 * H, hi: 2500 * H }, j.node, -lead);
+        point(ax, { bias: clamp(err, -0.3, 0.3) * 12, lo: -HOLD * H, hi: HOLD * H }, j.node, -lead);
         if (js.value < 0.05) point(ax, { bias: js.value / H * 0.2, lo: 0 });
         if (js.value > SLIDE_TRAVEL - 0.05) point(ax, { bias: (js.value - SLIDE_TRAVEL) / H * 0.2, hi: 0 });
       }
     }
 
     // ---- shock absorbers -----------------------------------------------------------------------
+    const springs: [ShockState, Row[]][] = [];
     for (const k of this.shocks) {
       const { s, length } = k, A = S[s.a], B = S[s.b], pa = world(A, k.la), pb = world(B, k.lb), d = norm(sub(pb, pa));
-      const ra = sub(pa, A.com), rb = sub(pb, B.com), stiff = SHOCK_PUSH[s.part.tune ?? 0] / SHOCK_SAG, damp = stiff * SHOCK_DAMP;
+      const ra = sub(pa, A.com), rb = sub(pb, B.com), sag = shockSag(length), stiff = SHOCK_PUSH[s.part.tune ?? 0] / sag, now = len(sub(pb, pa)), damp = stiff * SHOCK_DAMP * (now < k.value ? SHOCK_EASY : 1);
       const press = (o: Partial<Row>) => row(s.a, mul(d, -1), mul(cross(ra, d), -1), s.b, d, cross(rb, d), -1, 0, o);
-      k.value = len(sub(pb, pa));
-      const gamma = 1 / (H * (damp + H * stiff)), squeeze = length + SHOCK_SAG - k.value;
-      firm(press({ gamma, bias: -squeeze * stiff * H * gamma }));
+      k.value = now;
+      const gamma = 1 / (H * (damp + H * stiff)), squeeze = length + sag - k.value;
+      const spring = press({ gamma, bias: -squeeze * stiff * H * gamma }), all = [spring]; firm(spring); springs.push([k, all]);
       // Rubber stops at both ends of its travel.
-      const far = squeeze - SHOCK_SAG - shockTravel(length) + 0.25, g = 1 / (H * (damp * 2 + H * stiff * 10));
-      if (far > 0) press({ gamma: g, bias: -far * stiff * 10 * H * g, lo: 0 });
-      const slack = SHOCK_STRETCH + length - k.value; if (slack < 0) press({ gamma: g, bias: -slack * stiff * 10 * H * g, hi: 0 });
+      const far = squeeze - sag - shockTravel(length) + 0.25, g = 1 / (H * (damp * 2 + H * stiff * 10));
+      if (far > 0) all.push(press({ gamma: g, bias: -far * stiff * 10 * H * g, lo: 0 }));
+      const slack = sag + SHOCK_SLACK + length - k.value; if (slack < 0) all.push(press({ gamma: g, bias: -slack * stiff * 10 * H * g, hi: 0 }));
     }
 
     // ---- magnets -------------------------------------------------------------------------------
@@ -432,8 +420,12 @@ export class Sim {
     // ---- tyres ---------------------------------------------------------------------------------
     const main = S[m.main], v0 = len([main.v[0], 0, main.v[2]]);
     this.steer += clamp(input.steer * STEER_MAX / (1 + v0 * 0.022) - this.steer, -2.6 * H, 2.6 * H);
-    const parked = !input.drive && !input.steer && v0 < 0.8 && petrol;
+    // A machine with an engine puts its brake on when it stands still. Wheels on sprung arms wait a moment, or the arms could not settle.
+    this.still = !input.drive && !input.steer && len(main.v) < 0.8 ? this.still + H : 0;
+    const own = this.engines.some(e => e.part.channel === 'drive'), parked = (w: Wheel) => own && (w.arm ? this.still > 0.6 : this.still > 0);
     this.fresh -= H;
+    const mixed = this.wheels.some(w => w.steerSign || w.steered) && this.wheels.some(w => !w.steerSign && !w.steered);
+    const weights: [Wheel, Row][] = [];
     const grips: [Wheel, Row, Row, Row][] = []; // only for machines with homemade joints
     const reactions: [RAPIER_NS.RigidBody, V3, Row[]][] = [];
     for (const w of this.wheels) {
@@ -444,32 +436,35 @@ export class Sim {
         const pivot = world(s, hubPivot(w.hub!));
         axis = qrot(q, axis); c = add(pivot, qrot(q, sub(c, pivot)));
       }
-      if (input.brake || parked || (petrol && input.drive < 0)) { const t = w.load * 0.9 * w.r * H; shaft(w.node, { lo: -t, hi: t }); }
+      const steers = !!w.steerSign || w.steered, held = input.brake ? braking(steers, input.steer, mixed) : parked(w) || (petrol && input.drive < 0) ? 0.85 : 0;
+      { const t = ((held || (w.grounded ? ROLLING : 0)) * Math.max(w.press, held ? w.load * 0.5 : 0)) * w.r; rub[w.node] += t; }
       const hits = this.touch(c, axis, w);
       w.grounded = hits.length > 0; w.slip = 0;
       let lift = 0;
       for (const h of hits) {
         const p = add(c, mul(h.n, -(w.r - h.pen))), r = sub(p, s.com);
         const gamma = 1 / (H * (w.damp + H * w.stiff)), n = h.n;
-        const nr = row(w.body, n, cross(r, n), -1, ZERO, ZERO, -1, 0, { gamma, bias: -h.pen * w.stiff * H * gamma, lo: 0 });
+        const nr = row(w.body, n, cross(r, n), -1, ZERO, ZERO, -1, 0, { gamma, bias: -(h.pen + bumpStop(h.pen, w.reach)) * w.stiff * H * gamma, lo: 0 }); weights.push([w, nr]);
         const roll = cross(n, axis), grip = len(roll);
         if (grip < 0.2) continue;
         const f = norm(roll), side = cross(f, n);
         // Driven through a universal joint, the wheel pushes back on the engine's side of the joint and not on the arm that carries it.
         const from = m.drivenFrom.get(w.node) ?? -1, other = from >= 0 ? qrot(S[from].q, w.axis) : ZERO, twist = from >= 0 ? mul(add(axis, other), (w.r * grip) / Math.max(0.5, 1 + dot(axis, other))) : ZERO;
-        const fr = row(w.body, f, sub(cross(r, f), twist), from, ZERO, twist, w.node, w.r * grip, { gamma: from >= 0 && this.fresh > 0 ? 1 / (w.load * H) : 0, normal: nr, mu: GRIP });
-        // A rolling tyre gives sideways a little. Without that, an arm that swings the wheel in and out as it rises would be held fast by the ground.
-        const pace = w.arm ? Math.abs(dot(f, add(s.v, cross(s.w, r)))) : 0, give = w.arm ? (this.fresh > 0 ? 1 : Math.min(GIVE * pace, 1)) / (w.load * H) : 0;
-        // Standing still, it remembers its spot. The weight on a splayed arm would otherwise edge it outwards.
-        if (!w.arm || pace > 0.15 || this.fresh > 0 || (w.spot && len(sub(p, w.spot)) > 0.06)) w.spot = null; else w.spot ??= p;
-        const sr = row(w.body, side, cross(r, side), -1, ZERO, ZERO, -1, 0, { gamma: give, bias: w.spot ? dot(side, sub(p, w.spot)) * 4 : 0, normal: nr, along: fr, mu: w.steerSign || w.steered ? STEER_GRIP : GRIP });
+        const v = add(s.v, cross(s.w, r)), roll1 = dot(f, v), along = Math.abs(roll1 + speed[w.node] * w.r * grip), across = Math.abs(dot(side, v)), peak = steers ? STEER_GRIP : GRIP, slip = Math.hypot(along, across);
+        const soft = give(w.press, peak, along, across, Math.abs(roll1)), fresh = this.fresh > 0 ? 1 / (w.load * H) : 0;
+        const fr = row(w.body, f, sub(cross(r, f), twist), from, ZERO, twist, w.node, w.r * grip, { gamma: from >= 0 && fresh ? fresh : soft.pull / H, normal: nr, mu: bite(GRIP, slip) });
+        // Standing still, a wheel on an arm remembers its spot. The weight on a splayed arm would otherwise edge it outwards.
+        if (!w.arm || Math.abs(roll1) > 0.15 || fresh || (w.spot && len(sub(p, w.spot)) > 0.06)) w.spot = null; else w.spot ??= p;
+        const sr = row(w.body, side, cross(r, side), -1, ZERO, ZERO, -1, 0, { gamma: w.arm && fresh ? fresh : soft.side / H, bias: w.spot ? dot(side, sub(p, w.spot)) * 4 : 0, normal: nr, along: fr, mu: bite(peak, slip) });
         if (exact) grips.push([w, nr, fr, sr]);
         if (h.body) reactions.push([h.body, p, [nr, fr, sr]]);
         lift = Math.max(lift, h.pen * Math.max(0, dot(n, up)));
-        w.slip = Math.max(w.slip, Math.abs(dot(f, add(s.v, cross(s.w, r))) + speed[w.node] * w.r * grip));
+        w.slip = Math.max(w.slip, slip);
       }
       w.lift = w.hub ? w.lift + (Math.min(lift, w.reach) - w.lift) * 0.35 : 0;
     }
+
+    rub.forEach((t, node) => shaft(node, { lo: -t * H, hi: t * H }));
 
     // A worm feels none of what its gear pushes with: rubbing in the thread takes exactly that much, and never more, so it cannot be driven back.
     for (const l of this.worms) {
@@ -515,10 +510,15 @@ export class Sim {
       b.setLinvel({ x: v[0], y: v[1] + GRAVITY * H, z: v[2] }, true); b.setAngvel({ x: w[0], y: w[1], z: w[2] }, true);
     });
     for (const [b, p, rs] of reactions) { const j = rs.reduce((t, r) => add(t, mul(r.la, -r.lam)), ZERO); b.applyImpulseAtPoint({ x: j[0], y: j[1], z: j[2] }, { x: p[0], y: p[1], z: p[2] }, true); }
+    for (const w of this.wheels) { const n = weights.reduce((t, [k, r]) => (k === w ? t + r.lam / H : t), 0); w.press += (n - w.press) * 0.3; }
+    const sum = (rs: Row[], part: 'lb' | 'ab') => rs.reduce((t, r) => add(t, mul(r[part], r.lam / H)), ZERO);
+    for (const [j, pushes, twists] of felt) { j.force = sum(pushes, 'lb'); j.twist = sum(twists, 'ab'); }
+    for (const [k, rs] of springs) k.force = rs.reduce((t, r) => t + r.lam / H, 0);
     const after = D.speeds();
     after.forEach((w, i) => { this.angle[i] += w * H; });
     for (const [e, , dir] of engineRows) e.speed = dir ? after[e.node] * dir : Math.abs(after[e.node]);
     this.world.step();
+    this.struck = this.bodies.map((b, i) => { const v = b.linvel(), u = S[i].v; return Math.hypot(v.x - u[0], v.y - u[1], v.z - u[2]) * b.mass() / H; });
     this.grip.tick(H);
 
     for (const js of this.joints) {

@@ -31,7 +31,7 @@ const FIRST: Record<string, string> = {
   steer: 'The wheel goes on its outer side. A and D will steer it.', spring: 'The wheel goes on its outer side, and the shaft passes straight through.',
   wheelS: 'It pops onto the end of the shaft.', wheelM: 'It pops onto the end of the shaft.', wheelL: 'It pops onto the end of the shaft.',
   turn: 'Whatever touches the yellow face will turn with it.', slide: 'Whatever touches the yellow face will be pushed outwards.',
-  chain: 'It joins the two sprockets, so both shafts turn the same way.', prop: 'It pushes the machine along when the shaft spins.', propL: 'It needs a strong engine to keep it spinning.',
+  chain: 'It runs over the teeth at both ends, so both shafts turn the same way.', prop: 'It pushes the machine along when the shaft spins.', propL: 'It needs a strong engine to keep it spinning.',
   seat: 'Whichever way the duck faces is forward.', lamp: 'It lights the way after dusk.', ballast: 'Heavy, to keep the other end from tipping.', balloon: 'It lifts about nine units of mass.',
   hinge: 'The yellow face folds up and down, so whatever you put on it becomes an arm.', shock: 'It holds the arm up and gives when the wheel hits a bump.',
   servo: 'Its yellow face turns as far as you hold the key, then comes back. That makes it steer.', clutch: 'Joined, both shafts turn as one. Open, each goes its own way.',

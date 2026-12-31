@@ -24,12 +24,20 @@ npm run build    # static site in dist/
 | `src/ujoint.ts`, `src/ujointview.ts` | Universal joints: where they work, which side feels the engine, and drawing them bent. |
 | `src/steering.ts` | Works out which way a homemade steering servo must turn to go left. |
 | `src/solver.ts`, `src/controls.ts` | Exact solving for hinged machines, and names for keys and driving hints. |
-| `src/sim.ts` | Driving physics: engines, tyres, wings, suspension and turntables, on top of Rapier. |
+| `src/sim.ts` | Driving physics: engines, wings, propellers, suspension and turntables, on top of Rapier. Gravity is set here. The push and twist in every joint, the load on every tyre and how hard each piece was last hit are there to read (`force`, `twist`, `press`, `struck`). |
+| `src/tyre.ts` | How tyres bite, slide and catch, rolling resistance, brakes, and how soft sprung hubs are. |
+| `src/direction.ts` | Which way each engine turns, so W means forwards and engines on the same gears pull together. |
 | `src/world.ts` | The meadow: terrain, lane, props and golden cogs. |
 | `src/cargo.ts` | Magnets: what is in reach, picking up, letting go. |
 | `src/errands.ts`, `src/neighbours.ts`, `src/errandcard.ts` | Delivery errands: progress, what you see in the meadow, and the slip in the corner. |
 | `src/marks.ts`, `src/sites.ts`, `src/shapes.ts` | What each finished errand leaves behind, the windmill and the market hall, and small drawing helpers. |
+| `src/join.ts`, `src/joinview.ts` | Help with gears: the rings that show where the gear in hand would mesh, and what to do when it would not. |
+| `src/keys.ts` | Which keys are down, on any keyboard layout. |
 | `src/meshes.ts`, `src/scenery.ts` | Three.js models. All geometry is generated in code. |
+| `src/ground.ts`, `src/water.ts` | The painted ground, grass and flowers, the shade under the machine, and the pond. |
+| `src/weld.ts` | Draws many small meshes as one: the whole machine, and the meadow by neighbourhood. New plain meshes are picked up by themselves. |
+| `src/quality.ts` | Finds out once how much a slow computer can draw smoothly. |
+| `src/puffs.ts` | Smoke and dust. |
 | `src/portraits.ts` | Pictures of machines in the Garage, made one a frame. |
 | `src/booklet.ts`, `src/guide.ts` | Turns any machine into step-by-step instructions, and shows them on the bench. |
 | `src/course.ts`, `src/courseview.ts` | The lap clock, the start arch and the rings in the sky. |
