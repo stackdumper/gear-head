@@ -14,15 +14,15 @@ import { RAPIER, start } from './util.ts';
 
 const ENGINES = PART_LIST.filter(p => p.engine).map(p => p.id), up = (s: ReturnType<typeof start>) => qrot(s.main().q, [0, 1, 0])[1];
 
-test('eight engines from about 10 to about 800 horsepower, and every step up costs weight', () => {
-  assert.equal(ENGINES.length, 8); for (const old of ['emotor', 'petrol', 'v8', 'steam']) assert.ok(ENGINES.includes(old));
-  for (const row of [['emotor', 'bigmotor'], ['single', 'petrol', 'four', 'v8', 'v12']]) for (let i = 1; i < row.length; i++) { const [a, b] = [figures(row[i - 1]), figures(row[i])]; assert.ok(b.hp > a.hp * 1.4 && b.nm > a.nm && b.kg > a.kg, `${row[i]} over ${row[i - 1]}`); }
+test('eleven engines from about 10 to about 800 horsepower, and every step up costs weight', () => {
+  assert.equal(ENGINES.length, 11); for (const old of ['emotor', 'petrol', 'v8', 'steam']) assert.ok(ENGINES.includes(old));
+  for (const row of [['emotor', 'bigmotor'], ['hubmotor', 'fastmotor', 'twinmotor'], ['single', 'petrol', 'four', 'v8', 'v12']]) for (let i = 1; i < row.length; i++) { const [a, b] = [figures(row[i - 1]), figures(row[i])]; assert.ok(b.hp > a.hp * 1.4 && b.nm > a.nm && b.kg > a.kg, `${row[i]} over ${row[i - 1]}`); }
   const hp = ENGINES.map(id => figures(id).hp); assert.ok(Math.min(...hp) >= 8 && Math.min(...hp) <= 16, `${hp}`); assert.ok(Math.max(...hp) > 700 && Math.max(...hp) < 900, `${hp}`);
   for (const id of ENGINES) assert.equal(figures(id).kg, Math.round(PARTS[id].mass * 25));
 });
 test('they pull in their own way: electric at once, petrol once it revs, steam hardest standing still', () => {
   const best = (a: number[]) => a.indexOf(Math.max(...a)) / (a.length - 1);
-  for (const id of ['emotor', 'bigmotor', 'steam']) assert.equal(curves(id).torque[0], 1, id);
+  for (const id of ['emotor', 'bigmotor', 'hubmotor', 'fastmotor', 'twinmotor', 'steam']) assert.equal(curves(id).torque[0], 1, id);
   for (const id of ['single', 'petrol', 'four', 'v8', 'v12']) { const c = curves(id); assert.ok(c.torque[0] < 0.9 && best(c.torque) > 0.3, id); assert.ok(best(c.power) > 0.7 && c.power.at(-1)! < 0.05, `${id} is strongest near the top, and has nothing beyond it`); }
   assert.ok(figures('steam').rpm < 200 && figures('steam').nm > figures('v8').nm);
 });
@@ -33,7 +33,7 @@ test('an engine gives all it has to wheels, and keeps a steady working speed for
 test('every engine turns a shaft, runs both ways round when mirrored, and loads again', () => {
   for (const id of ENGINES) {
     const b = new Build(), e = spec(id, [0, 2, 0], face('x'), { channel: 'on' }); assert.equal(b.place([e]).length, 1, id); assert.ok(mirrored(e)); const again = new Build(); again.load(b.serialize()); assert.equal(again.parts[0].id, id);
-    const sim = new Sim(RAPIER), m = compile(b.parts); sim.spawn(m, [0, 1, 0]); for (let t = 0; t < 2; t += H) sim.step(idle()); assert.ok(sim.engines[0].speed > PARTS[id].engine!.speed * 0.6, `${id} turns at ${sim.engines[0].speed}`);
+    if (PARTS[id].engine!.packs) b.place([spec('battery', [0, PARTS[id].cells.some(c => c[1]) ? 4 : 3, 0], face('x'))]); const sim = new Sim(RAPIER), m = compile(b.parts); sim.spawn(m, [0, 1, 0]); for (let t = 0; t < 2; t += H) sim.step(idle()); assert.ok(sim.engines[0].speed > PARTS[id].engine!.speed * 0.6, `${id} turns at ${sim.engines[0].speed}`);
   }
 });
 test('asking too much spins the wheels, and a power slide can be caught', () => {

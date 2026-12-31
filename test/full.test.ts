@@ -17,9 +17,10 @@ function wagon(engine: string, small = 8, big = 24): Build {
   const B = at - 1, A = Math.min(-2, B - 4), side = B - A;
   put(spec('beam', [-6, 2, A], x, { n: 15 }), spec('beam', [-6, 2, B], x, { n: 15 }), spec('beam', [6, 3, A], z, { n: side + 1 }), spec('beam', [-6, 3, A], z, { n: side + 1 }));
   for (const X of [0, 7]) put(spec('axle', [X, 2, A - 4], z, { n: side + 9 }), ...[A - 4, A - 3, B + 3, B + 4].map(Z => spec('wheelL', [X, 2, Z], z)));
-  for (const Z of new Set([B, -2])) if (up > 1) put(spec('beam', [0, 3, Z], y, { n: up - 1 }));
+  for (const Z of new Set([B, -2])) if (up > 1) put(...(engine === 'twinmotor' ? [-1, 0, 1] : [0]).map(X => spec('beam', [X, 3, Z], y, { n: up - 1 }))); // the widest one pulls hard enough to want its whole foot held
   put(spec(`gear${big}`, [0, 2, at], z), spec(engine, [0, 2 + up, -2], z), spec(`gear${small}`, [0, 2 + up, at], z));
   put(...[-3, -2, 2, 3, 7, 8].flatMap(X => [spec('ballast', [X, 3, A], x), spec('ballast', [X, 3, B], x)]));
+  if (PARTS[engine].engine!.packs) put(...[-5, 4].flatMap(X => [spec('battery', [X, 3, A], x), spec('battery', [X, 3, B], x)]));
   return b;
 }
 function flatOut(b: Build, sec = 14, v = 0) {
@@ -28,7 +29,7 @@ function flatOut(b: Build, sec = 14, v = 0) {
   sim.free(); return { peak, broke, share, why };
 }
 test('a gear right at the engine holds the full pull of that engine, whichever engine and size', () => {
-  for (const id of engines) for (const [a, c] of id === 'v12' ? [[8, 24], [16, 16], [24, 24]] : [[8, 24]]) {
+  for (const id of engines) for (const [a, c] of id === 'twinmotor' ? [[24, 24], [24, 40], [40, 24]] : id === 'v12' ? [[8, 24], [16, 16], [24, 24]] : [[8, 24]]) {
     const runs = [0, 15, (100 * a) / c].map(v => flatOut(wagon(id, a, c), 7, v)), say = `${id} on ${a}T: ${JSON.stringify(runs)}`; assert.ok(Math.max(...runs.map(r => r.share)) > 0.93, say); // it did pull with all it has
     for (const r of runs) { assert.deepEqual(r.broke, [], say); assert.ok(r.peak.teeth < WARN, say); }
   }

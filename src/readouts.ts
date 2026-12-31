@@ -14,7 +14,8 @@ import type { V3 } from './math.ts';
 import { add, clamp, cross, dot, mul, qinv, qrot, sub } from './math.ts';
 import type { Ray } from './placement.ts';
 import { pick } from './placement.ts';
-import { rated, reach, strongest } from './power.ts';
+import { rated, reach } from './power.ts';
+import { budget, drawsOn, together } from './battery.ts';
 import type { Sim } from './sim.ts';
 import { GRAVITY, H } from './sim.ts';
 import { h } from './ui.ts';
@@ -41,7 +42,7 @@ export class Readouts {
   private rows = new Map<string, { el: HTMLElement; bar: HTMLElement; value: HTMLElement }>(); private plan = h('div'); private said = h('p', {}); private tail = h('p', { className: 'text-sm text-muted' });
   private flow: Flow | null = null; private due = 0; private version = -1; private still: Balance | null = null; private flat: { speed: number; pull: number }[] = []; private feet: number[] = []; private easy: Float64Array = new Float64Array(0); private spun: number[] = [];
   /** what the bench says about lift and drag, and what the air does on the way */ private wind: AirFacts | null = null; private met = { drag: 0, speed: 0, gain: 0 };
-  private work = { give: 0, most: 0, load: 0, speed: 0 }; private pointed: number | null = null; private peak = 0;
+  private work = { drawn: 0, want: 0, give: 0, most: 0, load: 0, speed: 0 }; private pointed: number | null = null; private peak = 0;
 
   constructor(root: HTMLElement, w: World, on: boolean) {
     this.w = w; this.root = root; this.on = on; root.append(this.box); root.querySelector('.go .row')?.append(this.button);
@@ -106,20 +107,21 @@ export class Readouts {
     const m = s.m!; this.listen(s, true); if (!this.flow || this.easy.length !== m.nodes.length) { this.flow = new Flow(m); this.easy = new Float64Array(m.nodes.length); this.spun = m.nodes.map(() => 0); }
     const t = s.turned!, k = 1 - Math.exp(-dt * 7); if (t.steps && !this.needed) { this.flow.read(t, s.drive!, H); t.clear(); } else if (this.needed) this.flow = this.shared ?? this.flow;
     s.drive!.speeds().forEach((w, i) => { this.easy[i] += (this.flow!.carried[i] - this.easy[i]) * k; this.spun[i] += (w - this.spun[i]) * k; });
-    let give = 0, most = 0, full = 0, push = 0, speed = 0; for (const e of s.engines) { give += Math.max(0, e.give * e.speed); most += strongest(e); push += Math.max(0, e.give); full += reach(rated(e), Math.abs(e.speed)); speed = Math.max(speed, Math.abs(e.speed)); }
-    const o = this.work; o.give += (give - o.give) * k; o.most = most; o.load += ((full ? push / full : 0) - o.load) * k; o.speed += (speed - o.speed) * k;
+    let give = 0, full = 0, push = 0, speed = 0, drawn = 0, want = 0; for (const e of s.engines) { give += Math.max(0, e.give * e.speed); if (drawsOn(e.part)) { drawn += Math.max(0, e.give * e.speed); want += e.want; } push += Math.max(0, e.give); full += reach(rated(e), Math.abs(e.speed)); speed = Math.max(speed, Math.abs(e.speed)); }
+    const o = this.work; o.give += (give - o.give) * k; o.most = together(m, s.engines); o.drawn += (drawn - o.drawn) * k; o.want += (want - o.want) * k; o.load += ((full ? push / full : 0) - o.load) * k; o.speed += (speed - o.speed) * k;
     s.wheels.forEach((w, i) => { const l = w.grounded ? w.press : 0; this.feet[i] = (this.feet[i] ?? l) + (l - (this.feet[i] ?? l)) * k; });
     // The fastest shaft of all: what a gearbox built for speed is about.
     let top = 0; m.nodes.forEach((n, i) => { if (!n.loose) top = Math.max(top, Math.abs(this.spun[i])); }); this.peak = top;
     const name = this.w.build.name, best = this.w.best(), now = Math.round(top * RPM); if (now > (best[name] ?? 0) + 1) { delete best[name]; best[name] = now; const ks = Object.keys(best); if (ks.length > 40) delete best[ks[0]]; this.dirty = true; }
     const p = this.under(); this.pointed = p?.uid ?? null; this.tag(); this.due -= dt; if (this.due > 0) return; this.due = 0.16;
     if (s.engines.length) { this.row('Power', o.most ? o.give / o.most : 0, `${Math.round(Math.max(0, o.give) * HP).toLocaleString('en-US')} of ${power(o.most)}`); this.row('Load', o.load, `${Math.round(clamp(o.load, 0, 1) * 100)} %`); this.row(s.engines.length > 1 ? 'Engines' : 'Engine', o.speed / Math.max(...s.engines.map(e => rated(e).speed)), rpm(o.speed)); }
+    const cell = budget(m, s.engines); if (cell) this.row('Battery', cell.gives ? o.drawn / cell.gives : 0, cell.gives ? `${Math.round(o.drawn * HP).toLocaleString('en-US')} of ${power(cell.gives)}` : 'no pack');
     const lock = lockText(s); if (lock) this.row('Diff lock', -1, lock); const way = wayText(s); if (way) this.row('Freewheel', -1, way); const gear = s.shifter.shown()?.says; if (gear) this.row('Gear', -1, gear);
     const flies = this.fly(s, dt), v = this.met.speed, air = this.met.drag * v, eats = o.give > 1 ? air / o.give : 0; if (v > 4) this.row('Air', eats, `${power(air)}`);
-    const topped = v > 8 && o.load > 0.05 && Math.abs(this.met.gain) < 0.35 && s.engines.length > 0 && s.engines.some(e => e.load > 0.1), why = topped ? limit(s.engines, s.engines.map(e => Math.abs(e.speed)), o.give, air) : null;
-    const record = best[name] ?? 0; this.row('Fastest', record ? (top * RPM) / record : 0, rpm(top)); this.say(this.tail, `Fastest shaft so far: ${record.toLocaleString('en-US')} RPM. ${why === 'air' ? `Top speed: the air takes ${Math.round(clamp(eats, 0, 1) * 100)} % of the power. ` : why === 'revs' ? 'Top speed: out of revs, not held by the air. A taller gear would go faster. ' : why === 'pull' ? 'Top speed: geared too high for the engines to give their best. ' : ''}${this.pins.length ? 'Click a pinned part to let it go.' : 'Point at a gear or wheel to read it, click to pin.'}`);
+    const topped = v > 8 && o.load > 0.05 && Math.abs(this.met.gain) < 0.35 && s.engines.length > 0 && s.engines.some(e => e.load > 0.1), why = topped ? limit(s.engines, s.engines.map(e => Math.abs(e.speed)), o.give, air, m) : null;
+    const record = best[name] ?? 0; this.row('Fastest', record ? (top * RPM) / record : 0, rpm(top)); this.say(this.tail, `Fastest shaft so far: ${record.toLocaleString('en-US')} RPM. ${cell && !cell.gives ? 'The motors have no Battery pack to run on. ' : cell && o.want > cell.gives * 1.05 ? `The motors could use ${power(o.want)} now, and the packs give ${power(cell.gives)}. ` : ''}${why === 'packs' ? 'Top speed: the packs give no more. ' : why === 'air' ? `Top speed: the air takes ${Math.round(clamp(eats, 0, 1) * 100)} % of the power. ` : why === 'revs' ? 'Top speed: out of revs, not held by the air. A taller gear would go faster. ' : why === 'pull' ? 'Top speed: geared too high for the engines to give their best. ' : ''}${this.pins.length ? 'Click a pinned part to let it go.' : 'Point at a gear or wheel to read it, click to pin.'}`);
     const c = this.middle(s), f = s.forward(), main = s.pose(m.main), at = qrot(qinv(main.q), sub(c.at, main.p)); this.draw(at, s.wheels.map((w, i) => ({ x: w.centre[0], z: w.centre[2], load: (this.feet[i] ?? 0) / GRAVITY })), c.mass, 0, null, f, m.parts);
-    this.shown([...(flies ? ['Airspeed', 'Height'] : []), ...(gear ? ['Gear'] : []), ...(lock ? ['Diff lock'] : []), ...(way ? ['Freewheel'] : []), ...(s.engines.length ? ['Power', ...(v > 4 ? ['Air'] : []), 'Load', s.engines.length > 1 ? 'Engines' : 'Engine'] : []), 'Fastest']);
+    this.shown([...(flies ? ['Airspeed', 'Height'] : []), ...(gear ? ['Gear'] : []), ...(lock ? ['Diff lock'] : []), ...(way ? ['Freewheel'] : []), ...(s.engines.length ? ['Power', ...(v > 4 ? ['Air'] : []), 'Load', s.engines.length > 1 ? 'Engines' : 'Engine', ...(cell ? ['Battery'] : [])] : []), 'Fastest']);
   }
   /** Speed through the air, height, and how near the wings are to letting go. Says whether it flies at all. */
   private fly(s: Sim, dt: number): boolean {
@@ -138,14 +140,14 @@ export class Readouts {
     this.still = balance(build.parts, p => !!m.nodes[m.shaft(p.uid, 0)]?.loose); const way = forward(build.parts), runs = turning(m, drive(), way, this.still.at); this.flat = flatOut(m, drive(), runs); this.wind = build.parts.length ? airFacts(m, drive(), runs, this.still, way) : null;
   }
   private rest() {
-    const b = this.still!, { build, machine } = this.w, m = machine(), engines = m.parts.filter(p => defOf(p).engine), power1 = engines.reduce((s, p) => s + strongest({ part: p, road: this.road(p) }), 0);
+    const b = this.still!, { build, machine } = this.w, m = machine(), engines = m.parts.filter(p => defOf(p).engine), runs = engines.map(part => ({ part, road: part.tune !== 1 })), power1 = together(m, runs), cell = budget(m, runs);
     this.box.classList.toggle('empty', !build.parts.length); let top = 0, who: Part | null = null; m.nodes.forEach((n, i) => { const f = this.flat[i]; if (!n.loose && f && f.speed > top + 1e-6) { top = f.speed; who = build.parts.find(p => n.parts.has(p.uid) && !defOf(p).engine) ?? null; } });
     if (engines.length) { this.row('Engines', -1, `${Math.round(power1 * HP).toLocaleString('en-US')} hp`); this.row('Per tonne', -1, `${Math.round((power1 * HP) / (b.mass * KG / 1000))} hp`); if (top) this.row('Fastest', -1, rpm(top)); }
+    if (cell) { this.row('Packs give', -1, cell.gives ? power(cell.gives) : 'nothing yet'); this.row('Wanted', -1, power(cell.wants)); }
     const air = this.wind, go = air?.top; if (go) this.row('Top speed', -1, pace(go.speed)); if (air?.plane) this.row('Lifts off', -1, pace(air.lift!.slow * 1.3));
-    this.shown([...(engines.length ? ['Engines', 'Per tonne', ...(top ? ['Fastest'] : [])] : []), ...(go ? ['Top speed'] : []), ...(air?.plane ? ['Lifts off'] : [])]); this.draw(b.at, b.feet, b.mass, b.lift, b.falls, forward(build.parts), build.parts);
-    const best = this.w.best()[build.name], w = who as Part | null; this.say(this.tail, go ? `${reason(go)}.` : engines.length && top ? `${w ? `The ${defOf(w).name} turns fastest` : 'That is'} with nothing to push.${best ? ` Best on a drive: ${best.toLocaleString('en-US')} RPM.` : ''} Point at any shaft for its own figures.` : '');
+    this.shown([...(engines.length ? ['Engines', 'Per tonne', ...(cell ? ['Packs give', 'Wanted'] : []), ...(top ? ['Fastest'] : [])] : []), ...(go ? ['Top speed'] : []), ...(air?.plane ? ['Lifts off'] : [])]); this.draw(b.at, b.feet, b.mass, b.lift, b.falls, forward(build.parts), build.parts);
+    const best = this.w.best()[build.name], w = who as Part | null; this.say(this.tail, go ? `${reason(go)}.` : engines.length && top ? `${w ? `The ${defOf(w).name} turns fastest` : 'That is'} with nothing to push.${best ? ` Best on a drive: ${best.toLocaleString('en-US')} RPM.` : ''} Point at any shaft for its own figures.` : cell && !cell.gives ? 'These motors run on Battery packs, and there is none on the machine yet.' : '');
   }
-  private road(p: Part) { const m = this.w.machine(), D = this.w.drive(); return turning(m, D, forward(m.parts), this.still?.at ?? [0, 0, 0]).find(t => t.part === p)?.road ?? false; }
 
   // ---- drawing --------------------------------------------------------------------------------------
   private say(e: HTMLElement, t: string) { if (e.textContent !== t) e.textContent = t; e.hidden = !t; }

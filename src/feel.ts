@@ -15,5 +15,5 @@ export function shake(camera: PerspectiveCamera, v: number, grounded: boolean, p
   const n = (k: number, o: number) => Math.sin(clock * k + o) * 0.6 + Math.sin(clock * k * 1.73 + o * 2.1) * 0.4;
   camera.position.y += rough * n(41, 0); camera.rotateZ(rough * 0.05 * n(23, 1)); camera.translateX(rough * 0.6 * n(33, 2));
 }
-/** How hard the engines shake the machine: only the big ones do. */
+/** How hard the engines shake the machine: only the big ones do, and those on battery packs run smoothly. */
 export const rumble = (engines: { part: { id: string }; load: number }[], hp: (id: string) => number) => clamp(engines.reduce((s, e) => s + e.load * hp(e.part.id), 0) / 700, 0, 1);

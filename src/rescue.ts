@@ -75,7 +75,7 @@ export const noseUp = (sim: Sim) => { const s = sim.wheels.filter(w => w.steerSi
 export function whyStill(m: Machine, sim: Sim): string {
   const engines = sim.engines, drive = engines.filter(e => e.part.channel === 'drive'), turns = (d: Drive, n: number) => { const e = driving(m, d, n).effect(n); return sim.wheels.some(w => Math.abs(e[w.node]) > 1e-6) || m.parts.some(p => defOf(p).prop && Math.abs(e[m.shaft(p.uid, 0)]) > 1e-6); };
   const under = stuckOn(sim); if (under) return `The ${under} is caught underneath. ⌫ sets you down beside it`;
-  if (!engines.length) return 'It has no engine yet. Add one from Engines';
+  if (!engines.length) return 'It has no engine yet. Add one from Engines or Electric';
   if (!drive.length) return `Nothing answers to W. Its ${defOf(engines[0].part).name.toLowerCase()} is set to ${KEY_NAMES[engines[0].part.channel]}`;
   if (m.notes[0]) { const p = m.parts.find(q => q.uid === m.notes[0].uid); return `${p ? `${defOf(p).name}: ` : ''}${m.notes[0].text.replace(', where the yellow lines are', '. The bench shows where')}`; }
   if (sim.flaps.length && drive.some(e => turns(sim.drive!, e.node))) return 'It needs a clear run to take off. ⌫ puts it back on the bench';

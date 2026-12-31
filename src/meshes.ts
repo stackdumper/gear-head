@@ -7,6 +7,7 @@ import type { PartSpec, Part } from './build.ts';
 import { bladesOf, cells, defOf, dirOf, meshes } from './build.ts';
 import { pitchOf } from './air.ts';
 import { bodyView } from './bodyview.ts';
+import { electricView } from './electricview.ts';
 import { PALETTE } from './parts.ts';
 import type { ChainView } from './chainview.ts';
 import { sameWay } from './angled.ts';
@@ -136,6 +137,7 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
   const paint = mat(PALETTE[p.color] ?? PALETTE[0]);
 
   if (def.shape) { bodyView(p, paint, geo, mesh); return v; }
+  if (electricView(def.id, mesh, geo, spin)) { if (def.shafts.length) ports(); return v; }
   switch (def.id) {
     case 'beam': {
       const o = mesh(beamGeo(p.n), paint);

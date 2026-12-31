@@ -1,12 +1,13 @@
 import type { Figures } from './power.ts';
 import { curves, figures } from './power.ts';
 import { PART_LIST } from './parts.ts';
+import { drawsOn, needs } from './battery.ts';
 import { h } from './ui.ts';
 
 const thousands = (n: number) => n.toLocaleString('en-US');
 const ROWS: [keyof Figures, string, string][] = [['hp', 'Power', 'hp'], ['nm', 'Torque', 'N m'], ['rpm', 'Top speed', 'RPM'], ['kg', 'Weight', 'kg']];
 /** One line for the tray. */
-export const inShort = (id: string) => { const f = figures(id); return ROWS.map(([k, , unit]) => `${thousands(f[k])} ${unit}`).join('   '); };
+export const inShort = (id: string) => { const f = figures(id); return ROWS.map(([k, , unit]) => `${thousands(f[k])} ${unit}`).join('   ') + (drawsOn({ id }) ? `   ${needs(id)}` : ''); };
 let most: Figures | null = null;
 /** Each figure with a bar beside it, as long as it is among all the engines. The bars follow the square root, or the small ones would vanish. */
 export function engineCard(id: string, full = true): HTMLElement {

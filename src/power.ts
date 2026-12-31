@@ -11,6 +11,9 @@ export interface Power { torque: number; speed: number; /** part of its speed ra
 const ROAD: Record<string, Power> = {
   emotor: { torque: 180, speed: 70, fade: 0.5, low: 1 }, // everything at once, and no more after half speed
   bigmotor: { torque: 650, speed: 62, fade: 0.6, low: 1 },
+  hubmotor: { torque: 150, speed: 48, fade: 0.6, low: 1 },
+  fastmotor: { torque: 570, speed: 126, fade: 0.6, low: 1 }, // still pulls at the speed where a V12 is done
+  twinmotor: { torque: 3300, speed: 48, fade: 0.6, low: 1 },
   single: { torque: 24, speed: 85, fade: 0.2, low: 0.55 }, // small ones have to rev
   petrol: { torque: 205, speed: 75, fade: 0.2, low: 0.8 },
   four: { torque: 320, speed: 78, fade: 0.22, low: 0.7 },

@@ -35,6 +35,7 @@ npm run build    # static site in dist/
 | `src/sim.ts` | Driving physics: engines, wings, propellers, suspension and turntables, on top of Rapier. Gravity is set here. The push and twist in every joint, the load on every tyre and how hard each piece was last hit are there to read (`force`, `twist`, `press`, `struck`). |
 | `src/tyre.ts` | How tyres bite, slide and catch, rolling resistance, brakes, and how soft sprung hubs are. |
 | `src/power.ts`, `src/enginecard.ts`, `src/pace.ts` | The engines: torque and power curves, Full and Steady, which old machines get Steady filled in, air drag, how far the steering help lets wheels turn, and the card with their figures. |
+| `src/supply.ts`, `src/battery.ts`, `src/packcard.ts`, `src/electricview.ts` | Electric power: the lists of sources and users and the one sum that shares power out; what that means for the motors, with its warnings and the rule for a motor inside a wheel; the card with power wanted against power given; and the looks. |
 | `src/units.ts` | Horsepower, N m, RPM, kg and the unit of speed, all in one place. |
 | `src/readouts.ts`, `src/flow.ts`, `src/balance.ts` | The readouts (I): speed and torque of any shaft, engine load, best RPM, weight, balance point and what each wheel carries. |
 | `src/gearbox.ts`, `src/boxcard.ts` | Who shifts which gearbox and when: Q and E, the automatic, low range on its own key; one gearbox in the place of another; and the card that helps choose one. |
@@ -95,9 +96,11 @@ Body shapes are Slope, Outer corner, Inner corner, Curve, Round corner, Block, P
 
 A gearbox is one line in `parts.ts`: its `box` says which gears it has, whether it goes back, how much torque it takes at its near end (`hold`, on Realistic; Sturdy is `boxes` times as much) and who shifts it. The simulation, strain, readouts, card and swapping follow from that; only its look in `meshes.ts` is by hand.
 
+The Hub motor, the Fast E-motor and the Twin-rotor E-motor (`packs` in their entry in `src/parts.ts`) need Battery packs. Everything that hangs together shares the power of its packs: when the motors want more than there is, each gets the same part of what it asked for. Power is force times speed, so pulling away costs hardly any and only the top end suffers. A pack never runs flat, and one that breaks off takes its power along. What a pack gives is `supply` in its entry; another part that gives power needs only the same figure. The E-motor and the Big E-motor need no pack.
+
 A track is one part between two wheels in the same plane, and takes in every wheel (and every gear that meshes with nothing) between them. In the drivetrain it only says that all of these run at one surface speed. On the ground it feels with rays all along its lower run and up both ends; a few stations gather what they find, carry the weight and pull. No link has a body of its own. A and D brake the track on the inside of the bend, or turn motors on both sides against each other.
 
-To add an example machine, add an entry to `src/examples.ts`; the tests check that every example fits together. Add `show: true` to list it with a picture among the showpieces.
+To add an example machine, add an entry to `src/examples.ts`; the tests check that every example fits together. Add `show: true` to list it with a picture among the showpieces. Machines that players built go into `src/players.ts`, just as they were saved.
 
 To add a kit, add an entry to `KITS` in `src/kits.ts`: its parts, and the cells and sides that go against whatever is clicked. The tray, picture and tests follow by themselves.
 

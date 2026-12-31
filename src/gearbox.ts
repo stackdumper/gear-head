@@ -5,7 +5,8 @@ import { Drive } from './drivetrain.ts';
 import { driving, oneWays, runsFree } from './freewheel.ts';
 import type { V3 } from './math.ts';
 import { ROTS, add, apply, axisOf, clamp, dot, eq, mul, qrot } from './math.ts';
-import { pull, rated } from './power.ts';
+import { rated } from './power.ts';
+import { pulls } from './battery.ts';
 import type { Engine, Input, Sim } from './sim.ts';
 import { GRIP } from './tyre.ts';
 
@@ -135,7 +136,7 @@ export class Shifter {
       if (revs[cur - 1] > 1.02 && cur < max) this.go(cur + 1); else if (cur > 1 && revs[cur - 1] < 0.32 && revs[cur - 2] < 0.62) this.go(cur - 1); return;
     }
     // What each gear would push with at this speed. More than the tyres can hold is of no use, so then a higher gear does as well.
-    const push = all.map(k => this.engines.reduce((s, e, i) => s + (e.ask > 0.05 || e.part.channel === 'drive' ? pull(e, k[i].k * v) * k[i].k : 0), 0)), tyres = this.sim.wheels.reduce((s, w) => s + (w.grounded && this.ends.some(e => e.node === w.node) ? w.press : 0), 0) * GRIP * 1.1 || Infinity;
+    const push = all.map(k => { const gives = pulls(this.sim.m!, this.engines, k.map(x => x.k * v)); return this.engines.reduce((s, e, i) => s + (e.ask > 0.05 || e.part.channel === 'drive' ? gives[i] * k[i].k : 0), 0); }), tyres = this.sim.wheels.reduce((s, w) => s + (w.grounded && this.ends.some(e => e.node === w.node) ? w.press : 0), 0) * GRIP * 1.1 || Infinity;
     const best = Math.max(...push), need = Math.min(best, tyres) * Math.max(0.3, ask), good = (at: number) => push.reduce((g, p, i) => (p >= need * at ? i + 1 : g), 0); if (best < 1e-6) { if (cur < max) this.go(cur + 1); return; }
     if (push[cur - 1] < need * 0.9) {
       const g = good(0.97) || cur; if (g < cur) { if (this.rose < 5) { this.wait = this.pause; this.pause = Math.min(48, this.pause * 2); } else if (this.rose > 30) this.pause = 6; this.go(g); return; } // it had only just shifted up: a hill it cannot climb in that gear, so do not try again at once

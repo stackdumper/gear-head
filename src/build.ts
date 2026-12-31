@@ -224,11 +224,11 @@ export class Build {
     const why = this.without([...uids, ...chains.map(c => c.uid)], () => this.trial([...next, ...chains])); if (why) return why;
     this.remember(); this.parts = this.parts.map(p => next.find(q => q.uid === p.uid) ?? p); this.index(); return null;
   }
-  /** Put a T-box, a differential or a locking one in the place of another, or one gearbox in the place of another, with everything still fastened to it. Returns why not, or null when it is done. */
+  /** Put a T-box, a differential or a locking one in the place of another, one gearbox in the place of another, or a motor in the place of one of the same size, with everything still fastened to it. Returns why not, or null when it is done. */
   exchange(uids: number[], id: string): string | null {
     const old = this.parts.filter(p => uids.includes(p.uid)); if (!old.length || !old.every(p => swapsOf(p.id).includes(id))) return 'Those two do not fit in the same place';
     let next = this.parts; if (isShift(id)) for (const p of old) { const got = p.id === id ? next : rebox(next, p.uid, id, () => this.next++); if (typeof got === 'string') return got; next = got; }
-    else next = next.map((p): Part => (old.includes(p) ? { ...spec(id, p.pos, p.rot, { color: p.color }), uid: p.uid } : p));
+    else next = next.map((p): Part => (old.includes(p) ? { ...spec(id, p.pos, p.rot, { color: p.color, ...(defOf(p).engine ? { channel: p.channel, spin: p.spin, tune: p.tune } : {}) }), uid: p.uid } : p));
     if (next.some(p => adrift(p, next) || isChain(p) && !chainEnds(p, next) || isShock(p) && !shockEnds(p, next))) return 'Something is fastened to it that would come off';
     this.remember(); this.parts = next; this.index(); this.settle(); return null;
   }

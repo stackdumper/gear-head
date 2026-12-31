@@ -16,6 +16,7 @@ import { turningNotes } from './direction.ts';
 import { diffNotes } from './diffs.ts';
 import { freewheelNotes } from './freewheel.ts';
 import { boxNotes, startsIn } from './gearbox.ts';
+import { batteryNotes, rides } from './battery.ts';
 import { SPLIT, drivenFrom, floating, isBend, pullsApart } from './ujoint.ts';
 import { DIFF_REDUCTION, WORM_REDUCTION, isDiff, ratioOf } from './parts.ts';
 
@@ -49,7 +50,7 @@ export interface Machine {
   /** `why` is set when the chain cannot stay on; `apart` when that is because its ends move, not because the build is unfinished */
   chains: { part: Part; a: Part; b: Part; why: string | null; apart: boolean }[];
   /** tracks, and the wheels they go round */ tracks: Track[];
-  /** wheel uid -> the hub that carries it */
+  /** wheel uid -> the hub that carries it; also for a Hub motor between the two */
   hubOf: Map<number, Part>;
   main: number;
   /** `loose` is the piece that a note is about, when it hangs on links that let it sway */
@@ -260,6 +261,7 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
   for (const h of parts) if (defOf(h).hub) {
     const d = dirOf(h), ax = axisOf(d);
     for (let i = 1; i < 6; i++) {
+      const motor = i === 1 && solidAt.get(key(add(h.pos, d))); if (motor && rides(parts, h, motor) && bodyOf.get(motor.uid) === bodyOf.get(h.uid)) { hubOf.set(motor.uid, h); continue; }
       const here = parts.filter(p => p !== h && defOf(p).layer !== 'solid' && !isChain(p) && !isTrack(p) && axisOf(dirOf(p)) === ax && cells(p).some(c => eq(c, add(h.pos, mul(d, i)))));
       if (!here.length || solidAt.has(key(add(h.pos, mul(d, i))))) break;
       for (const p of here) if (p.id !== 'axle' || p.n === 1) hubOf.set(p.uid, h);
@@ -307,7 +309,7 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
     if (linked[i] === linked[main] || bodies.findIndex((c, k) => linked[k] === linked[i] && c.some(p => defOf(p).layer === 'solid')) !== i || shocks.some(s => s.a === i || s.b === i) || b.every(p => defOf(p).layer !== 'solid')) return;
     notes.push({ uid: b[0].uid, text: 'Not attached to the rest of the machine' });
   });
-  notes.push(...sways, ...diffNotes(m), ...boxNotes(m), ...freewheelNotes(m));
+  notes.push(...batteryNotes(m), ...sways, ...diffNotes(m), ...boxNotes(m), ...freewheelNotes(m));
   return m;
 }
 

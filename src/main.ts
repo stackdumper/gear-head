@@ -28,6 +28,7 @@ import { grown, inHand as handSize, keepSize, shapeOf, sizeText, span } from './
 import type { Carried } from './placement.ts';
 import type { Category } from './parts.ts';
 import { boxCard, boxFacts } from './boxcard.ts';
+import { packCard } from './packcard.ts';
 import type { BoxFacts } from './boxcard.ts';
 import { PARTS, PART_LIST, called, isDiff, isShift, sizesOf, swapsOf } from './parts.ts';
 import type { Input } from './sim.ts';
@@ -349,7 +350,7 @@ const frame = (color: string, w = 0.03) => { const o = new THREE.Group(), m = ne
 const selBox = frame('#ffc22e', 0.07), hovBox = frame('#ffffff');
 function showSelection() {
   const p = part(selected); selBox.set(p); if (driving) return;
-  if (!moving.any) { const box = p && defOf(p).box; ui.select(p, p && !box ? ratios(p) : [], box ? boxCard(p, factsOf(p), settings.tough) : null); handKey = ''; }
+  if (!moving.any) { const box = p && defOf(p).box; ui.select(p, p && !box ? ratios(p) : [], box ? boxCard(p, factsOf(p), settings.tough) : p && packCard(machine, p)); handKey = ''; }
 }
 let facts: { key: string; is: BoxFacts } | null = null;
 /** What a gearbox does in this machine, worked out once for every change. */
@@ -603,6 +604,7 @@ function nextBox(p: Part, by: number) {
 function exchange(uid: number, id: string) {
   const p = part(uid); if (!p) return; const was = p.id, twin = mirror ? twinOf(p) : null, why = build.exchange(twin ? [uid, twin.uid] : [uid], id); if (why) { sound.nope(); ui.toast(`No room for the ${PARTS[id].name}`, why); return; }
   if (isShift(id)) { sound.click(); if (selected !== null) showSelection(); ui.toast(PARTS[id].name, INSTEAD[id] ?? '', 3200); return; }
+  if (defOf(p).engine) { sound.click(); if (selected !== null) showSelection(); ui.toast(PARTS[id].name, defOf({ id }).engine!.packs ? 'Faster, but with less pull. It runs on Battery packs' : 'More pull, but slower. It has its own battery', 3200); return; }
   const geared = isDiff(id), left = unlike(compile(build.parts), uid); sound.click(); if (selected !== null) showSelection();
   ui.toast(PARTS[id].name, isDiff(was) === geared ? (id === 'lockdiff' ? 'V locks it while driving' : 'Without a lock now') : `${geared ? 'Geared down 2:1 now: half the speed, twice the pull' : 'No 2:1 gearing now: twice the speed, half the pull'}${left ? '. Swap the other axles to match' : ''}`, isDiff(was) === geared ? 2200 : left ? 6000 : 4000);
 }
@@ -1041,7 +1043,7 @@ function tick(now: number) {
   // On the bench the tray covers the bottom, so the picture moves up into the space above it.
   const free = driving ? 0 : Math.min(ui.trayHeight() * 0.36, innerHeight * 0.14); up += (free - up) * Math.min(1, dt * 6); if (Math.abs(up) > 0.5) camera.setViewOffset(innerWidth, innerHeight, 0, up, innerWidth, innerHeight); else if (camera.view) camera.clearViewOffset();
   raise += ((driving ? view.d * 0.1 : 0) - raise) * Math.min(1, dt * 5); camera.lookAt(view.at.x, view.at.y + raise, view.at.z); // on the move, more of the view is ahead
-  if (driving) shake(camera, speedNow, sim.wheels.some(w => w.grounded), rumble(sim.engines, id => figures(id).hp), clock, dt);
+  if (driving) shake(camera, speedNow, sim.wheels.some(w => w.grounded), rumble(sim.engines, id => figures(id).hp * (PARTS[id].engine!.packs ? 0.3 : 1)), clock, dt);
 
   LENS.emissiveIntensity = 0.5 + scenery.glow * 0.8;
   const lamps = build.parts.filter(p => p.id === 'lamp').slice(0, 2);

@@ -3,8 +3,9 @@ import { ROTS, apply, axisOf, key } from './math.ts';
 import type { Channel } from './build.ts';
 import type { Shape } from './blocks.ts';
 import { BODY, model, stance } from './blocks.ts';
+import { HP } from './units.ts';
 
-export type Category = 'frame' | 'body' | 'power' | 'drive' | 'joint' | 'motion' | 'kit';
+export type Category = 'frame' | 'body' | 'power' | 'electric' | 'drive' | 'joint' | 'motion' | 'kit';
 /** solid = structure; axle = slides through beam holes; spin = threads onto an axle; link = stretched between two other parts. */
 export type Layer = 'solid' | 'axle' | 'spin' | 'link';
 
@@ -14,7 +15,9 @@ export interface ShaftDef { cell: V3; axis: V3; ports: V3[] }
 export interface EngineSpec {
   torque: number; speed: number; reversible: boolean;
   /** torque that holds the crank still when there is no input */
-  hold: number; sound: 'electric' | 'bigelectric' | 'single' | 'petrol' | 'four' | 'v8' | 'v12' | 'steam';
+  hold: number; sound: 'electric' | 'bigelectric' | 'single' | 'petrol' | 'four' | 'v8' | 'v12' | 'steam' | 'hub' | 'fast' | 'twinrotor';
+  /** runs on battery packs only; see battery.ts */ packs?: boolean;
+  /** small enough to sit in a wheel, on the outer side of a hub */ inWheel?: boolean;
 }
 
 /** `gears` says how fast the end with the arrow turns for one turn of the other end, slowest first. */
@@ -33,6 +36,8 @@ export interface PartDef {
   shape?: Shape;
   shafts: ShaftDef[];
   engine?: EngineSpec;
+  /** a battery pack: the power it gives to the motors that need one */
+  supply?: number;
   /** bevels and worms mesh across a corner; plain gears side by side */
   gear?: { teeth: number; r: number; kind?: 'bevel' | 'worm' };
   /** r is the room it needs, chain included */
@@ -118,12 +123,6 @@ const list: PartDef[] = [
 
   ...BODY,
 
-  { id: 'emotor', name: 'E-motor', cat: 'power', layer: 'solid', mass: 2, cells: box(2, 1), shafts: crank(2),
-    engine: { torque: 100, speed: 28, reversible: true, hold: 66, sound: 'electric' }, tune: PACE,
-    desc: 'Full torque from standstill, runs both ways, holds still when idle. Small, light and happy with any gearing.' },
-  { id: 'bigmotor', name: 'Big E-motor', cat: 'power', layer: 'solid', mass: 6, cells: box(3, 2), shafts: crank(3),
-    engine: { torque: 330, speed: 28, reversible: true, hold: 210, sound: 'bigelectric' }, tune: PACE,
-    desc: 'Enormous pull the moment you press W, both ways, but it runs out of breath at the top. For heavy cars without a gearbox.' },
   { id: 'single', name: 'Little single', cat: 'power', layer: 'solid', mass: 1.2, cells: box(1, 2), shafts: crank(1),
     engine: { torque: 24, speed: 32, reversible: false, hold: 2, sound: 'single' }, tune: PACE,
     desc: 'One cylinder, light enough for anything and weak enough to need gears. It has to rev, and only turns one way.' },
@@ -142,6 +141,25 @@ const list: PartDef[] = [
   { id: 'steam', name: 'Steam engine', cat: 'power', layer: 'solid', mass: 10, cells: box(4, 2), shafts: crank(4),
     engine: { torque: 480, speed: 8, reversible: true, hold: 100, sound: 'steam' }, tune: PACE,
     desc: 'Slow and enormously strong, forwards or backwards. No gearing needed to pull, but it will never be quick.' },
+
+  // Electric motors: all their pull from standstill, both ways, and no gearbox. The E-motor and the big one have a small battery built in.
+  { id: 'hubmotor', name: 'Hub motor', cat: 'electric', layer: 'solid', mass: 1, cells: [O], shafts: crank(1),
+    engine: { torque: 80, speed: 24, reversible: true, hold: 50, sound: 'hub', packs: true, inWheel: true }, tune: PACE,
+    desc: 'One for each wheel, and no axles, gears or differentials. Click the side of a beam or a steering hub, then put the wheel straight on the motor. Needs a Battery pack.' },
+  { id: 'emotor', name: 'E-motor', cat: 'electric', layer: 'solid', mass: 2, cells: box(2, 1), shafts: crank(2),
+    engine: { torque: 100, speed: 28, reversible: true, hold: 66, sound: 'electric' }, tune: PACE,
+    desc: 'Full torque from standstill, runs both ways, holds still when idle. Small, light and happy with any gearing.' },
+  { id: 'bigmotor', name: 'Big E-motor', cat: 'electric', layer: 'solid', mass: 6, cells: box(3, 2), shafts: crank(3),
+    engine: { torque: 330, speed: 28, reversible: true, hold: 210, sound: 'bigelectric' }, tune: PACE,
+    desc: 'Enormous pull the moment you press W, both ways, but it runs out of breath at the top. For heavy cars without a gearbox.' },
+  { id: 'fastmotor', name: 'Fast E-motor', cat: 'electric', layer: 'solid', mass: 5, cells: box(3, 2), shafts: crank(3),
+    engine: { torque: 220, speed: 40, reversible: true, hold: 120, sound: 'fast', packs: true }, tune: PACE,
+    desc: 'Less pull than the big one, but it keeps going where other motors give up. For top speed, alone or on the same shaft as a petrol engine. Needs Battery packs.' },
+  { id: 'twinmotor', name: 'Twin-rotor E-motor', cat: 'electric', layer: 'solid', mass: 20, cells: box(3, 2, -1, 1), shafts: crank(3),
+    engine: { torque: 1500, speed: 20, reversible: true, hold: 900, sound: 'twinrotor', packs: true }, tune: PACE,
+    desc: 'Two big rotors on one shaft. Pulls away harder than anything else, without a gearbox. For heavy machines, or one for each track. Hold it at several studs, and use gears from 24T up. Needs Battery packs.' },
+  { id: 'battery', name: 'Battery pack', cat: 'electric', layer: 'solid', mass: 4, cells: box(2, 1), shafts: [], supply: 140 / HP,
+    desc: 'Goes anywhere on the machine, no wires. All packs together feed the Hub, Fast and Twin-rotor motors. More packs give more power and more weight, so put them low and where the wheels need grip. They never run flat.' },
 
   { id: 'axle', name: 'Axle', cat: 'drive', layer: 'axle', mass: 0.15, cells: [O], stretch: { min: 1, max: 15, initial: 3 }, shafts: [through()],
     desc: 'Carries rotation. Click a beam to push it through the hole, then drag to stretch.' },
@@ -231,11 +249,11 @@ export const PART_LIST = list;
 export const called = (id: string) => PARTS[id].name.replace(/(?<!\d)[A-Z](?!\d|-b)/g, c => c.toLowerCase());
 /** Either kind of differential: shaft 0 takes the drive in, shafts 1 and 2 hand it out. */
 export const isDiff = (id: string) => id === 'diff' || id === 'lockdiff';
-const SPLITS = ['tee', 'diff', 'lockdiff'], SHIFTS = list.filter(p => p.box && p.box.by !== 'low').map(p => p.id);
+const SPLITS = ['tee', 'diff', 'lockdiff'], MOTORS = ['bigmotor', 'fastmotor'], SHIFTS = list.filter(p => p.box && p.box.by !== 'low').map(p => p.id);
 /** A gearbox that Q and E or it itself shifts, so not the low range box. */
 export const isShift = (id: string) => SHIFTS.includes(id);
-/** Parts that can stand in for one another: boxes with the same sides in the same places, and gearboxes, which are in line but not all as big. Empty for everything else. */
-export const swapsOf = (id: string): string[] => (SPLITS.includes(id) ? SPLITS : isShift(id) ? SHIFTS : []);
+/** Parts that can stand in for one another: boxes with the same sides in the same places, two motors of the same size, and gearboxes, which are in line but not all as big. Empty for everything else. */
+export const swapsOf = (id: string): string[] => (SPLITS.includes(id) ? SPLITS : MOTORS.includes(id) ? MOTORS : isShift(id) ? SHIFTS : []);
 /** What one turn at the near end of a gearbox does to the end with the arrow. Gear 0 is reverse, and one with fewer gears stays in its highest. */
 export const ratioOf = (b: BoxSpec, gear: number) => (gear < 1 ? b.back ?? b.gears[0] : b.gears[Math.min(gear, b.gears.length) - 1]);
 /** Teeth of a wheel a chain can run on: an ordinary gear or an old sprocket. */

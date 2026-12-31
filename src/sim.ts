@@ -15,6 +15,7 @@ import { turning } from './direction.ts';
 import { Turned } from './flow.ts';
 import { Freewheels, RUB } from './freewheel.ts';
 import { Shifter } from './gearbox.ts';
+import { alive, feed, wanted } from './battery.ts';
 import type { Flap, Panel, Strip } from './air.ts';
 import { BITE, THICK, foil, lifting, panels, propeller, strips, washes } from './air.ts';
 import { rated, reach, steerLimit, steerPace } from './power.ts';
@@ -65,7 +66,7 @@ export interface Wheel {
   /** seconds left in which it scuffs sideways after coming down, so that spread arms can settle instead of standing on tiptoe */ scuff: number;
   /** it runs in a track, which does the gripping; see treads.ts */ track?: boolean;
 }
-export interface Engine { part: Part; road: boolean; node: number; sign: number; side: number; speed: number; load: number; /** turning force it gives right now */ give: number; /** how far down the pedal is for it */ ask: number }
+export interface Engine { part: Part; road: boolean; node: number; sign: number; side: number; speed: number; load: number; /** turning force it gives right now */ give: number; /** how far down the pedal is for it */ ask: number; /** power it could use now, if there is enough */ want: number }
 export interface Load { body: number; uid: number; node: number; at: V3; f: V3; t: V3 | null }
 interface JointState { j: Machine['joints'][number]; anchor: V3; axis: V3; value: number; offset: number; /** servos: which way answers the key, how far, and where it is heading */ sign: number; most: number; goal: number;
   /** what the joint carries now: the push and the twist on the piece at its yellow face, in world directions */ force: V3; twist: V3 }
@@ -214,7 +215,7 @@ export class Sim {
       if (def.lift) this.balloons.push({ uid: p.uid, body: m.bodyOf.get(p.uid)!, at: add(local(p.pos), [0, 2.6, 0]), lift: def.lift });
     }
     this.rig(); this.treads.fit(this, m);
-    for (const { sure: _, ...t } of turning(m, drive, fwd, this.centre(), sense)) this.engines.push({ ...t, speed: 0, load: 0, give: 0, ask: 0 }); this.ways = new Freewheels(m); this.shifter.ready();
+    for (const { sure: _, ...t } of turning(m, drive, fwd, this.centre(), sense)) this.engines.push({ ...t, speed: 0, load: 0, give: 0, ask: 0, want: 0 }); this.ways = new Freewheels(m); this.shifter.ready();
     const v = (a: V3) => ({ x: a[0], y: a[1], z: a[2] });
     for (const j of m.joints) {
       const reach = j.kind === 'hinge' ? 0 : defOf(j.part).cells.length - 0.5, anchor = add(local(j.part.pos), mul(j.dir, reach));
@@ -407,17 +408,20 @@ export class Sim {
     this.pedal = input.drive * this.pedal < 0 ? 0 : Math.abs(input.drive) < Math.abs(this.pedal) ? input.drive : this.pedal + clamp(input.drive - this.pedal, -6 * H, 6 * H);
     const petrol = this.engines.some(e => e.part.channel === 'drive' && !defOf(e.part).engine!.reversible);
     const engineRows: [Engine, Row, number][] = [];
+    const asks = this.engines.map((e, i) => {
+      const ch = e.part.channel, round = ch === 'drive' && this.shifter.turned(i) ? -1 : 1; // an automatic in reverse turns it round
+      const u = ch === 'on' ? 1 : ch === 'drive' ? clamp(this.pedal * round * ease + e.side * input.steer * 0.8, -1, 1) : pressed(input, ch);
+      return !alive(m, e.part) ? 0 : defOf(e.part).engine!.reversible ? u : Math.max(0, u);
+    }), ahead1 = this.engines.map((e, i) => speed[e.node] * e.sign * Math.sign(asks[i])), fed = feed(m, this.engines, ahead1, asks.map(Math.abs));
     for (const [i, e] of this.engines.entries()) {
-      const s = defOf(e.part).engine!, ch = e.part.channel, round = ch === 'drive' && this.shifter.turned(i) ? -1 : 1; // an automatic in reverse turns it round
-      let u = ch === 'on' ? 1 : ch === 'drive' ? clamp(this.pedal * round * ease + e.side * input.steer * 0.8, -1, 1) : pressed(input, ch);
-      if (!s.reversible) u = Math.max(0, u);
+      const s = defOf(e.part).engine!, ch = e.part.channel, u = asks[i];
       e.load = e.ask = Math.abs(u);
       const dir = e.sign * Math.sign(u);
       // An electric motor holds still when idle, but once it is turning it lets the machine roll on.
-      const rest = s.reversible && ch === 'drive' ? COAST + (s.hold - COAST) / (1 + (speed[e.node] / 2) ** 4) : s.hold;
-      if (!u) { engineRows.push([e, shaft(e.node, { lo: -rest * H, hi: rest * H }), 0]); continue; }
+      const rest = !alive(m, e.part) ? COAST : s.reversible && ch === 'drive' ? COAST + (s.hold - COAST) / (1 + (speed[e.node] / 2) ** 4) : s.hold;
+      e.want = u && fed ? wanted(e, ahead1[i], Math.abs(u)) : 0; if (!u) { engineRows.push([e, shaft(e.node, { lo: -rest * H, hi: rest * H }), 0]); continue; }
       // Torque fades to nothing at top speed; that slope is what makes this stable at any gearing.
-      const p = rated(e), slope = p.torque / (p.speed * p.fade);
+      const p = fed?.[i] ?? rated(e), slope = p.torque / (p.speed * p.fade);
       const lim = reach(p, Math.abs(speed[e.node])) * (s.reversible ? 1 : u) * H, back = (s.reversible ? p.torque : s.hold) * H;
       engineRows.push([e, shaft(e.node, { gamma: 1 / (H * slope), bias: -dir * p.speed * (s.reversible ? Math.abs(u) : 1), lo: dir > 0 ? -back : -lim, hi: dir > 0 ? lim : back }), dir]);
     }

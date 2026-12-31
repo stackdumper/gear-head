@@ -3,6 +3,7 @@ import { Drive } from './drivetrain.ts';
 import { defOf } from './build.ts';
 import type { Turning } from './direction.ts';
 import { rated, reach } from './power.ts';
+import { feed, powered } from './battery.ts';
 import { driving, oneWays, reached, settle } from './freewheel.ts';
 import { propeller } from './air.ts';
 import { Spd } from './solver.ts';
@@ -60,7 +61,8 @@ export class Flow {
 }
 
 /** What every shaft can do with the engines flat out and nothing touching the ground: how fast it gets, and how hard it would pull if something held it. */
-export function flatOut(m: Machine, D: Drive, engines: Turning[]): { speed: number; pull: number }[] {
+export function flatOut(m: Machine, D: Drive, all: Turning[]): { speed: number; pull: number }[] {
+  const engines = powered(m, all);
   const test = D.copy(), out = settle(m, test, engines, T => spinUp(m, T, engines)); if (!oneWays(m).length) return out.shafts;
   // Held still, a shaft only feels the engines that can drive it.
   const J = driving(m, test), torque = engines.map(e => rated(e).torque * e.sign); return out.shafts.map(({ speed }, n) => { const r = J.respond(n), k = J.N[n].reduce((s, x, i) => s + x * r[i], 0); if (k < 1e-9) return { speed, pull: 0 }; const by = reached(m, test.gears, n, -1); return { speed, pull: Math.abs(engines.reduce((s, e, i) => s + (by.has(e.node) ? torque[i] * J.N[e.node].reduce((a, x, j) => a + x * r[j], 0) : 0), 0) / k) }; });
@@ -72,9 +74,9 @@ function spinUp(m: Machine, test: Drive, engines: Turning[]): { shafts: { speed:
   const runs = engines.map(e => row(e.node)), rubs = m.nodes.map((_, n) => row(n)), fans = m.parts.filter(p => defOf(p).prop && !m.nodes[m.shaft(p.uid, 0)].loose).map(p => ({ part: p, node: m.shaft(p.uid, 0) }));
   const push = (r: { W: number[] }, l: number) => { for (let i = 0; i < dof; i++) q[i] += r.W[i] * l; };
   for (let t = 0; t < 1500; t++) {
-    const before = q.slice(); on.fill(0);
+    const before = q.slice(), fed = feed(m, engines, engines.map((e, i) => speed(e.node) * dir[i])); on.fill(0);
     engines.forEach((e, i) => { // implicit: the pull it will have once it has sped up
-      const r = runs[i]; if (r.k < 1e-9) return; const p = rated(e), w = speed(e.node) * dir[i], slope = p.torque / (p.speed * p.fade), g = 1 / (H * slope), l = Math.max(-p.torque * H, Math.min(reach(p, Math.max(0, w)) * H, (p.speed - w) / (r.k + g))); push(r, l * dir[i]); on[e.node] += (l * dir[i]) / H;
+      const r = runs[i]; if (r.k < 1e-9) return; const p = fed?.[i] ?? rated(e), w = speed(e.node) * dir[i], slope = p.torque / (p.speed * p.fade), g = 1 / (H * slope), l = Math.max(-p.torque * H, Math.min(reach(p, Math.max(0, w)) * H, (p.speed - w) / (r.k + g))); push(r, l * dir[i]); on[e.node] += (l * dir[i]) / H;
     });
     rubs.forEach(r => { if (r.k < 1e-9) return; const most = (0.35 + fans.reduce((s, f) => s + (f.node === r.n ? propeller(defOf(f.part).prop!, f.part.tune, speed(r.n), 0).stiff * Math.abs(speed(r.n)) : 0), 0)) * H, l = -Math.max(-most, Math.min(most, speed(r.n) / r.k)); push(r, l); on[r.n] += l / H; });
     if (t > 30 && q.every((x, i) => Math.abs(x - before[i]) < 1e-5 * (1 + Math.abs(x)))) break;

@@ -2,11 +2,13 @@ import type { Engine } from './sim.ts';
 import { defOf } from './build.ts';
 import { clamp } from './math.ts';
 
-/** Pitch standing still, how much it climbs for each radian per second, which tones ring along, and how loud. Bigger engines growl lower. */
+/** Pitch standing still, how much it climbs for each radian per second, which tones ring along, and how loud. Bigger engines growl lower. The hub motor whirrs, the fast one whines, and the two rotors of the big one beat against each other. */
 const VOICE = {
   electric: { base: 60, rise: 9, parts: [1, 2.01], loud: 1 }, bigelectric: { base: 45, rise: 6.5, parts: [1, 2.01, 3.02], loud: 1.4 }, single: { base: 24, rise: 1.9, parts: [1, 0.5], loud: 0.8 }, petrol: { base: 34, rise: 2.7, parts: [1, 0.5], loud: 1 },
-  four: { base: 38, rise: 3.1, parts: [1, 0.5, 2.01], loud: 1.1 }, v8: { base: 28, rise: 1.9, parts: [1, 0.5, 1.51], loud: 1.4 }, v12: { base: 32, rise: 2.8, parts: [1, 0.5, 1.5, 2.02], loud: 1.6 }, steam: { base: 0, rise: 0, parts: [], loud: 1 },
+  four: { base: 38, rise: 3.1, parts: [1, 0.5, 2.01], loud: 1.1 }, v8: { base: 28, rise: 1.9, parts: [1, 0.5, 1.51], loud: 1.4 }, v12: { base: 32, rise: 2.8, parts: [1, 0.5, 1.5, 2.02], loud: 1.6 },
+  hub: { base: 95, rise: 14, parts: [1, 2.99], loud: 0.8 }, fast: { base: 80, rise: 11, parts: [1, 1.5, 4.01], loud: 1.2 }, twinrotor: { base: 34, rise: 7.5, parts: [1, 1.018, 2.01, 4.03], loud: 1.8 }, steam: { base: 0, rise: 0, parts: [], loud: 1 },
 };
+const ELECTRIC = new Set<string>(['electric', 'bigelectric', 'hub', 'fast', 'twinrotor']);
 /** All sound is synthesised, so there is nothing to download. */
 export class Sound {
   ctx: AudioContext | null = null;
@@ -88,7 +90,7 @@ export class Sound {
         this.voices.push({ stop: () => { ramp(g.gain, 0); h.s.stop(c.currentTime + 0.3); lfo.stop(c.currentTime + 0.3); }, set: (s, l) => { ramp(lfo.frequency, 0.6 + s * 0.65); ramp(g.gain, vol * (0.06 + 0.3 * l + s * 0.015)); } });
         continue;
       }
-      const elec = kind === 'electric' || kind === 'bigelectric', { base, rise, parts, loud } = VOICE[kind], osc = parts.map((m, i) => { const o = c.createOscillator(); o.type = elec ? 'triangle' : i ? 'square' : 'sawtooth'; o.connect(lp); o.start(); return { o, m }; });
+      const elec = ELECTRIC.has(kind), { base, rise, parts, loud } = VOICE[kind], osc = parts.map((m, i) => { const o = c.createOscillator(); o.type = elec ? 'triangle' : i ? 'square' : 'sawtooth'; o.connect(lp); o.start(); return { o, m }; });
       // Working hard, an engine breathes in, and you hear that over everything else.
       const air = this.hiss(elec ? 2400 : 420, 0.8), gasp = c.createGain(); gasp.gain.value = 0; air.f.connect(gasp).connect(this.out);
       this.voices.push({ stop: () => { ramp(g.gain, 0); ramp(gasp.gain, 0); osc.forEach(({ o }) => o.stop(c.currentTime + 0.3)); air.s.stop(c.currentTime + 0.3); }, set: (s, l) => {

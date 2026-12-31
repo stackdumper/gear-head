@@ -164,6 +164,7 @@ export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; w
     const uniq = fits.filter((f, i) => fits.findIndex(g => g.rot === f.rot && eq(g.pos, f.pos)) === i);
     const f = own === null ? uniq[0] : uniq.find(q => signature(def, q.rot) === signature(def, own)); if (f) { return done(spec(tool.id, f.pos, own ?? f.rot, { n, color: tool.color })); }
   }
+  if (def.engine?.inWheel && own === null) return done(make(out, along(hit.normal[1] ? [0, 0, 1] : hit.normal))); // ready for a wheel
   if (def.joint === 'hinge' && own === null) { // bends up and down on a side
     const faces = list.filter((r, i) => list.findIndex(q => eq(ROTS[q][0], ROTS[r][0])) === i), k = faces.findIndex(r => eq(ROTS[r][0], hit.normal)), d = ROTS[faces[Math.max(0, k)]][0];
     const ways = list.filter(r => eq(ROTS[r][0], d)).sort((a, b) => Number(axisOf(ROTS[a][2]) === 1) - Number(axisOf(ROTS[b][2]) === 1));
