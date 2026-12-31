@@ -34,7 +34,7 @@ export function supported(build: Build, p: PartSpec): boolean {
 }
 /** Free places where this gear would mesh with that one. Places with nothing to hold a gear only count when there is no better one. */
 function around(build: Build, id: string, g: PartSpec): PartSpec[] {
-  const all = besideOffsets(r({ id }) + r(g), axis(g)).map(o => spec(id, add(g.pos, o), g.rot)).filter(p => !build.blocked(p)), held = all.filter(p => supported(build, p));
+  const free = besideOffsets(r({ id }) + r(g), axis(g)).map(o => spec(id, add(g.pos, o), g.rot)).filter(p => !build.blocked(p)), high = free.filter(p => p.pos[1] >= 0), all = high.length ? high : free, held = all.filter(p => supported(build, p));
   return held.length ? held : all;
 }
 
@@ -52,14 +52,16 @@ function instead(build: Build, p: PartSpec, g: Part): string | null {
   const mates = build.parts.filter(q => q !== g && meshes(g, q));
   return [p.id, ...SIZES].find(id => { const n = { ...g, id }; return id !== g.id && meshes(n, p) && mates.every(q => meshes(n, q)) && build.without([g.uid], () => !build.trial([n, p])); }) ?? null;
 }
+/** 16T gears never line up with the other sizes on the grid. */
+export const needChain = (p: PartSpec, q: PartSpec) => plain(p.id) && plain(q.id) && !besideOffsets(r(p) + r(q), 2).length;
 /** What to do about a gear that does not mesh with the one beside it. */
 function remedy(build: Build, p: PartSpec, g: Part, no: boolean, carried: boolean): Pick<Join, 'rings' | 'take'> & { text: string } {
   const never = !besideOffsets(r(p) + r(g), axis(g)).length, own = never ? [] : spots(build, p.id, g);
-  const lead = never ? `${teeth(p)} and ${teeth(g)} gears never join` : `Too ${apart(p, g).across < r(p) + r(g) ? 'close to' : 'far from'} the ${teeth(g)} gear to join it`;
+  const lead = never ? `${teeth(p)} and ${teeth(g)} gears never join directly, only with a chain` : `Too ${apart(p, g).across < r(p) + r(g) ? 'close to' : 'far from'} the ${teeth(g)} gear to join it`;
   const fits = SIZES.map(id => ({ ...p, id })).find(q => q.id !== p.id && meshes(q, g) && !build.blocked(q));
-  const click = no && !carried, answer = (text: string, rings: PartSpec[], take: string | null = null) => ({ text: `${lead}. ${text}`, rings, take });
+  const click = no && !carried, answer = (text: string, rings: PartSpec[], take: string | null = null) => ({ text: `${lead}. ${text.trim()}`, rings, take });
   // Two gears that stay apart can still share a chain.
-  const chain = !no && !build.trial([p, spec('chain', p.pos, g.rot, { to: sub(g.pos, p.pos) })]) ? ', or link them with a chain' : '';
+  const chain = !no && !build.trial([p, spec('chain', p.pos, g.rot, { to: sub(g.pos, p.pos) })]) ? (never ? ' ' : ', or link them with a chain') : '';
   if (own.length) return answer(`Put it on a ring${chain ? chain : fits ? `, or use ${a(fits)} here` : ''}`, own);
   if (fits) return click ? answer(`Click to take ${a(fits)}, which fits here`, [fits], fits.id) : answer(`${up(a(fits))} would join it here${chain}`, [fits]);
   const other = instead(build, p, g), swap = other ? (other === p.id ? `use ${teeth(p)}s for both` : `change the ${teeth(g)} to ${a({ id: other })}`) : null;
@@ -121,4 +123,4 @@ export function beside(build: Build, p: PartSpec): Part | null {
   for (const g of gearsLike(build, p)) { const { across, along } = apart(p, g), gap = across - r(p) - r(g) + (along ? 0.5 : 0); if (across > 0 && along < 2 && gap < least) { least = gap; best = g; } }
   return best;
 }
-export const notTouching = (build: Build, p: Part) => once(build, `beside ${p.uid}`, () => { const g = beside(build, p); return g && `does not touch the ${teeth(g)} gear`; });
+export const notTouching = (build: Build, p: Part) => once(build, `beside ${p.uid}`, () => { const g = beside(build, p); return g && `does not touch the ${teeth(g)} gear${needChain(p, g) ? '. These two sizes need a chain' : ''}`; });

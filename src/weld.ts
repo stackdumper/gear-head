@@ -35,6 +35,8 @@ const skinOf = (o: THREE.Object3D): Skin | null => {
 
 export class Weld {
   mesh: THREE.Mesh; private pieces: THREE.Mesh[] = []; private leans: Lean[] = []; private data = new Float32Array(0); private table = { value: null as THREE.DataTexture | null };
+  /** Another colour over a piece: red, green, blue and how much of it. Null for none. */
+  dye: Float32Array | null = null;
   constructor(see = false, side: THREE.Side = THREE.FrontSide) {
     const dress = (s: THREE.WebGLProgramParametersWithUniforms, seen = true) => { // a shadow needs only the shape
       s.uniforms.pieces = this.table;
@@ -77,9 +79,9 @@ export class Weld {
       if (d[t] !== f(e[0]) || d[t + 1] !== f(e[4]) || d[t + 2] !== f(e[8]) || d[t + 3] !== f(e[12]) || d[t + 4] !== f(e[1]) || d[t + 5] !== f(e[5]) || d[t + 6] !== f(e[9]) || d[t + 7] !== f(e[13]) || d[t + 8] !== f(e[2]) || d[t + 9] !== f(e[6]) || d[t + 10] !== f(e[10]) || d[t + 11] !== f(e[14])) {
         for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d[t + r * 4 + c] = e[c * 4 + r]; changed = true;
       }
-      const c = m.color, g = m.emissive, k = m.emissiveIntensity, a = Math.round(m.metalness * 100) + Math.min(0.98, Math.max(0.02, m.roughness));
-      if (d[t + 12] !== f(c.r) || d[t + 13] !== f(c.g) || d[t + 14] !== f(c.b) || d[t + 15] !== f(a) || d[t + 16] !== f(g.r * k) || d[t + 17] !== f(g.g * k) || d[t + 18] !== f(g.b * k)) {
-        d[t + 12] = c.r; d[t + 13] = c.g; d[t + 14] = c.b; d[t + 15] = a; d[t + 16] = g.r * k; d[t + 17] = g.g * k; d[t + 18] = g.b * k; changed = true;
+      const dye = this.dye, D = i * 4, much = dye ? dye[D + 3] : 0, u = 1 - much, c = m.color, cr = much ? c.r * u + dye![D] * much : c.r, cg = much ? c.g * u + dye![D + 1] * much : c.g, cb = much ? c.b * u + dye![D + 2] * much : c.b, g = m.emissive, k = m.emissiveIntensity * u, a = Math.round(m.metalness * 100) + Math.min(0.98, Math.max(0.02, m.roughness));
+      if (d[t + 12] !== f(cr) || d[t + 13] !== f(cg) || d[t + 14] !== f(cb) || d[t + 15] !== f(a) || d[t + 16] !== f(g.r * k) || d[t + 17] !== f(g.g * k) || d[t + 18] !== f(g.b * k)) {
+        d[t + 12] = cr; d[t + 13] = cg; d[t + 14] = cb; d[t + 15] = a; d[t + 16] = g.r * k; d[t + 17] = g.g * k; d[t + 18] = g.b * k; changed = true;
       }
       const { mid, r } = this.leans[i], R = r * Math.sqrt(Math.max(e[0] ** 2 + e[1] ** 2 + e[2] ** 2, e[4] ** 2 + e[5] ** 2 + e[6] ** 2, e[8] ** 2 + e[9] ** 2 + e[10] ** 2));
       const x = e[0] * mid.x + e[4] * mid.y + e[8] * mid.z + e[12], y = e[1] * mid.x + e[5] * mid.y + e[9] * mid.z + e[13], z = e[2] * mid.x + e[6] * mid.y + e[10] * mid.z + e[14];

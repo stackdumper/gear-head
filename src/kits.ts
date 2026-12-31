@@ -1,5 +1,5 @@
 import type { V3 } from './math.ts';
-import { DIRS, ROTS, add, apply, axisOf, eq, key, mul, sub } from './math.ts';
+import { DIRS, ROTS, add, apply, axisOf, eq, key, mul, sub, mod } from './math.ts';
 import type { Build, PartSpec } from './build.ts';
 import { cells, defOf, dirOf, mirrored, spec } from './build.ts';
 import type { Hit, Tool } from './placement.ts';
@@ -29,7 +29,7 @@ export const KITS: Kit[] = [
     parts: [...[-2, 2].map(z => at('beam', -5, 0, z, 'x', { n: 11, color: PAINT })), ...[-5, 3, 5].map(x => at('beam', x, 0, -1, 'z', { n: 3, color: x === 3 ? DARK : PAINT })), at('seat', 3, 1, 0, 'x', { color: 3 })] },
   { id: 'kit-drive', name: 'Motor and differential', sits: 'middle', desc: 'Two gears slow the motor down and the differential shares it between left and right. Click between two rails, then add a driven corner where each shaft comes out.', grips: across(0, 2, -1),
     parts: [...[-1, 2].map(x => at('beam', x, 0, -1, 'z', { n: 3 })), at('beam', 2, 1, 0, 'x', { n: 1 }), at('diff', 0, 0, 0), at('gear24', 1, 0, 0), at('gear8', 1, 2, 0), at('emotor', 2, 2, 0), at('axle', 0, 0, 1, 'z', { n: 2 }), at('axle', 0, 0, -2, 'z', { n: 2 })] },
-  { id: 'kit-lock', name: 'Lockable differential', sits: 'middle', desc: 'The same motor and differential, plus a clutch: press V while driving to lock both shafts together on rough ground. Click between two rails, then add driven corners.', grips: across(0, 3, -2),
+  { id: 'kit-lock', name: 'Differential with clutch', sits: 'middle', desc: 'The same motor and differential, plus a clutch: press V while driving to lock both shafts together on rough ground. Click between two rails, then add driven corners.', grips: across(0, 3, -2),
     parts: [...[-2, 3].map(x => at('beam', x, 0, -1, 'z', { n: 3 })), at('beam', -1, 0, 0, 'x', { n: 1 }), at('beam', 3, 1, 0, 'x', { n: 1 }), at('diff', 0, 0, 0), at('axle', 1, 0, 0, 'x', { n: 2 }), at('gear24', 2, 0, 0), at('gear8', 2, 2, 0), at('emotor', 3, 2, 0),
       at('axle', 0, 0, 1, 'z', { n: 2 }), at('axle', 0, 0, -2, 'z', { n: 2 }), at('beam', 0, 1, 0, 'x', { n: 1 }), at('clutch', 0, 2, 0, 'z', { tune: 0 }), ...[1, -1].flatMap(z => [at('gear16', 0, 2, z, 'z'), at('gear16', 0, 0, z, 'z')])] },
   { id: 'kit-driven', name: 'Driven corner', sits: 'side', desc: 'A sprung wheel that an engine can turn: the arm folds on a hinge and the shaft bends beside it. Put it where a shaft comes out through the side of the frame.', wants: 'Fits here, but no shaft reaches it yet', grips: [[[0, 0, 0], [0, 0, -1]], [[1, 0, 0], [0, 0, -1]]],
@@ -78,7 +78,7 @@ export function proposeKit(build: Build, tool: Tool, hit: Hit, mirror: boolean):
   return last.out;
 }
 function work(build: Build, tool: Tool, hit: Hit, mirror: boolean): KitProposal {
-  const kit = kitOf(tool.id)!, open = new Set(build.parts.flatMap(ends)), solids = build.parts.flatMap(p => (defOf(p).layer === 'solid' ? cells(p) : []));
+  const a = build.mid.axis, kit = kitOf(tool.id)!, open = new Set(build.parts.flatMap(ends)), solids = build.parts.flatMap(p => (defOf(p).layer === 'solid' ? cells(p) : []));
   const mean = (i: number) => (solids.length ? (Math.min(...solids.map(c => c[i])) + Math.max(...solids.map(c => c[i]))) / 2 : 0), mid: V3 = [mean(0), 0, mean(2)];
   const move = (w: Way, by: V3) => w.parts.map(p => ({ ...p, pos: add(p.pos, by), color: p.color === PAINT ? tool.color : p.color }));
   interface Spot { parts: PartSpec[]; why: string | null; joins: number; score: number[] }
@@ -88,8 +88,8 @@ function work(build: Build, tool: Tool, hit: Hit, mirror: boolean): KitProposal 
     const touches = cs.filter(c => DIRS.some(d => build.solid.has(key(add(c, d))))).length, centre = mul(cs.reduce(add, [0, 0, 0] as V3), 1 / cs.length), off = sub(centre, mid), from = sub(hit.cell, mid);
     if (kit.sits === 'middle' && kit.grips.length && hit.part && new Set(grips.filter(([c, n]) => build.solid.has(key(add(add(c, by), n)))).map(([, n]) => key(n))).size < 2) why = 'It goes between two rails, with three empty studs between them';
     // Corners go on the outside, with their wheel towards the nearer end of the frame; the rest stay close to where the cursor is.
-    const lean = kit.sits === 'side' ? Math.sign(from[2] || 1) * off[2] * 2 + Math.sign(from[0] || 1) * off[0] : kit.sits === 'middle' ? -Math.abs(off[2]) * 2 - Math.abs(by[0] - hit.cell[0]) : 0;
-    return { parts, why, joins, score: [why ? 0 : 1, Math.min(joins, 1), -order, kit.sits === 'middle' ? touches : 0, lean] };
+    const lean = kit.sits === 'side' ? Math.sign(from[a] || 1) * off[a] * 2 + Math.sign(from[2 - a] || 1) * off[2 - a] : kit.sits === 'middle' ? -Math.abs(off[a]) * 2 - Math.abs(by[2 - a] - hit.cell[2 - a]) : 0;
+    return { parts, why, joins, score: [why ? 0 : cs.some(c => c[1] < 0) ? 0.5 : 1, Math.min(joins, 1), -order, kit.sits === 'middle' ? touches : 0, lean] };
   };
   const better = (a: Spot, b: Spot) => { const i = a.score.findIndex((x, n) => Math.abs(x - b.score[n]) > 1e-9); return i < 0 ? 0 : b.score[i] - a.score[i]; };
   // For each way round, the best place near the cursor. R goes through the ways, best first.
@@ -101,7 +101,7 @@ function work(build: Build, tool: Tool, hit: Hit, mirror: boolean): KitProposal 
       faces.forEach((n, i) => { for (const [c, g] of w.grips) if (eq(g, mul(n, -1))) list.push(weigh(w, sub(add(hit.cell, n), c), Math.min(i, 1))); });
     }
     if (!hit.part || !kit.grips.length) {
-      const low = Math.min(...w.parts.flatMap(cells).map(c => c[1])), z = kit.sits === 'middle' && mirror && axisOf(dirOf(w.parts[0])) !== 1 ? 0 : hit.cell[2], x = hit.cell[0];
+      const low = Math.min(...w.parts.flatMap(cells).map(c => c[1])), mid = kit.sits === 'middle' && mirror && axisOf(dirOf(w.parts[0])) !== 1 ? Math.round(build.mid.at) : null, z = a === 2 && mid !== null ? mid : hit.cell[2], x = a === 0 && mid !== null ? mid : hit.cell[0];
       list.push(weigh(w, [x, -low, z], 0));
       // Clicked through the gap in a frame: settle in between its rails.
       if (kit.sits === 'middle' && kit.grips.length && solids.length) for (let y = 0; y < 4; y++) for (let dx = -2; dx <= 2; dx++) { const s = weigh(w, [x + dx, y - low, z], 0); if (!s.why && s.score[3] > 1) list.push(s); }
@@ -109,7 +109,7 @@ function work(build: Build, tool: Tool, hit: Hit, mirror: boolean): KitProposal 
     return list.length ? [list.sort(better)[0]] : [];
   }).sort(better);
   if (!spots.length) return { parts: move(ways(kit)[0], sub(add(hit.cell, hit.normal), kit.grips[0]?.[0] ?? [0, 0, 0])), twin: [], why: kit.sits === 'top' ? 'Stand it on top of a beam' : 'Click the side of a beam for this one', say: null };
-  const best = spots[tool.turn % spots.length], twin = mirror ? best.parts.map(mirrored) : [], cover = (l: PartSpec[]) => l.flatMap(cells).map(key).sort().join(' ');
+  const best = spots[mod(tool.turn, spots.length)], twin = mirror ? best.parts.map(build.mirrored) : [], cover = (l: PartSpec[]) => l.flatMap(cells).map(key).sort().join(' ');
   const two = !best.why && twin.length && cover(twin) !== cover(best.parts) && !build.trial([...best.parts, ...twin]);
   return { parts: best.parts, twin: two ? twin : [], why: best.why, say: best.why ? null : best.joins ? 'Its shaft joins the one here' : kit.wants ?? null };
 }

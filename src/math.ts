@@ -14,6 +14,8 @@ export const norm = (a: V3): V3 => { const l = len(a) || 1; return [a[0] / l, a[
 export const eq = (a: V3, b: V3) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 export const key = (a: V3) => `${a[0] + 0},${a[1] + 0},${a[2] + 0}`;
 export const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > hi ? hi : x);
+/** The remainder, never below zero. */
+export const mod = (a: number, n: number) => ((a % n) + n) % n;
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 

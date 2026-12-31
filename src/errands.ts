@@ -1,13 +1,15 @@
 import type { V3 } from './math.ts';
 import type { Sim } from './sim.ts';
 import type { Job } from './world.ts';
-import { JOBS, PROPS, groundAt } from './world.ts';
+import { JOBS, PROPS, frame, groundAt } from './world.ts';
 
 /** The order errands are offered in, gentlest first, so the car that brought the picnic can go on helping. Saves know errands by id and JOBS keeps its order, so this is free to change. */
 export const OFFER: number[] = ['picnic', 'seeds', 'market', 'birdhouse', 'bench', 'millstone', 'lantern'].map(id => JOBS.findIndex(j => j.id === id));
 
 /** What the player should do next, and where. `place` counts in the order of offering, from 1. */
 export interface Goal { job: Job; index: number; place: number; stage: 'collect' | 'bring' | 'letgo'; at: V3; away: boolean }
+/** Cargo left lying outside the meadow goes back to where it started, once the machine is this far from it. */
+const LEFT = 60;
 export type News = { kind: 'delivered' | 'returned' | 'picked'; index: number };
 
 /** Keeps track of errands. No timers and no failing: cargo that gets lost simply goes back to where it started. */
@@ -47,11 +49,12 @@ export class Errands {
 
   update(dt: number, sim: Sim): News[] {
     const news: News[] = [];
-    let held = -1;
+    let held = -1; const m = sim.m && sim.pose(sim.m.main).p, left = (p: V3) => !m || Math.hypot(p[0] - m[0], p[2] - m[2]) > LEFT;
     JOBS.forEach((j, index) => {
       if (sim.grip.holding(j.prop)) { held = index; this.rest[index] = 0; if (!this.done.has(j.id)) this.current = index; return; }
       const b = sim.props[j.prop].body!, p = this.where(sim, index), v = b.linvel();
-      if (Math.hypot(p[0], p[2]) > 143 || p[1] < groundAt(p[0], p[2]) - 1.5) {
+      if ((frame.x || frame.z) && Math.hypot(p[0], p[2]) < 1500) return; // the machine is very far out, and this still stands in the meadow
+      if (Math.hypot(p[0], p[2]) > 143 && left(p) || p[1] < groundAt(p[0], p[2]) - 1.5) {
         if (this.done.has(j.id)) { this.settle(sim, j); return; }
         this.sendHome(sim, index); news.push({ kind: 'returned', index }); return; }
       if (this.done.has(j.id)) return;

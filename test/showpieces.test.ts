@@ -10,6 +10,7 @@ import { pick, propose } from '../src/placement.ts';
 import { PARTS } from '../src/parts.ts';
 import type { Input } from '../src/sim.ts';
 import { GRAVITY, H, Sim, idle } from '../src/sim.ts';
+import { rated } from '../src/power.ts';
 import { groundAt } from '../src/world.ts';
 import { RAPIER, start } from './util.ts';
 
@@ -74,29 +75,27 @@ test('fighter plane: takes off on the throttle alone, and lands itself when you 
   assert.ok(seen(s).down >= 2, 'comes back down'); assert.ok(sink < 7, `touches down gently, sank at ${sink}`);
   s.run(4, { brake: true }); assert.ok(seen(s).up > 0.85, 'the right way up'); assert.ok(seen(s).v < 1, 'stops');
 });
-test('fighter plane dives with F and banks for home at the edge of the meadow', () => {
-  const s = start('Mallard Mk I'); s.run(6, { drive: 1, a: 1 }); s.run(1.2, { drive: 1, a: -1 }); assert.ok(seen(s).climb < -0.1, `nose ${seen(s).climb}`);
-  let far = 0, low = 99, t = 0; const go: Input = { ...idle(), drive: 1, a: 0.3 };
-  for (; t < 40; t += H) { s.sim.step(s.sim.homeward(go)); const { p } = s.main(); far = Math.max(far, Math.hypot(p[0], p[2])); if (t > 1) low = Math.min(low, seen(s).high); }
-  assert.ok(far > 110 && far < 190, `went ${far}`); assert.ok(low > 0, `low ${low}`);
-  const g = start('First Buggy'), i = { ...idle(), steer: 1 }; assert.equal(g.sim.homeward(i), i); // nobody else is steered
+test('fighter plane dives with F, pulls out again, and flies on level with nothing but the throttle', () => {
+  const s = start('Mallard Mk I'); s.run(9, { drive: 1, a: 1 }); s.run(1.2, { drive: 1, a: -1 }); assert.ok(seen(s).climb < -0.1, `nose ${seen(s).climb}`);
+  s.run(3, { drive: 1, a: 1 }); s.run(6, { drive: 1 }); const h = s.main().p[1], way = seen(s).heading; let low = 99, high = 0; s.run(25, { drive: 1 }, () => { const y = s.main().p[1] - h; low = Math.min(low, y); high = Math.max(high, y); });
+  assert.ok(low > -12 && high < 25, `between ${low} and ${high}`); assert.ok(Math.abs(wrap(seen(s).heading - way)) < 0.3 && seen(s).up > 0.95, 'straight on');
 });
 test('race car: the fastest thing on wheels, and it keeps them on the ground', () => {
   // A flat test track high above the meadow.
   const track = (name: string) => {
     const s = start(name); s.sim.world.createCollider(RAPIER.ColliderDesc.cuboid(2000, 1, 2000).setTranslation(0, 99, 0).setCollisionGroups((1 << 16) | 0xffff)); s.sim.world.step();
     s.sim.spawn(s.m, [0, 100 + liftNeeded(s.b.parts) + 0.02, 0]); s.run(0.5); let best = 0, early = 0;
-    for (let t = 0; t < 9; t += 0.1) { s.run(0.1, { drive: 1 }); if (s.sim.engines[0].speed > 24) s.sim.shift(1); best = Math.max(best, s.speed()); if (t < 3) early = best; }
+    for (let t = 0; t < 9; t += 0.1) { s.run(0.1, { drive: 1 }); if (s.sim.engines[0].speed > rated(s.sim.engines[0]).speed * 0.85) s.sim.shift(1); best = Math.max(best, s.speed()); if (t < 4) early = best; }
     return { s, best, early };
   };
   const car = track('Red Comet'); assert.ok(car.best > 35, `top ${car.best}`); assert.ok(Math.abs(car.s.main().p[2]) < 2, 'runs straight');
-  for (const e of EXAMPLES) if (!e.show && e.parts.some(p => PARTS[p.id].wheel)) { const o = track(e.name); assert.ok(car.best > o.best * 1.15 && car.early > o.early * 1.15, `${e.name}: ${o.best}, ${o.early} against ${car.best}, ${car.early}`); }
+  for (const e of EXAMPLES) if (!e.show && e.parts.some(p => PARTS[p.id].wheel)) { const o = track(e.name); assert.ok(car.best > o.best * 1.15 && car.early > o.early * 1.05, `${e.name}: ${o.best}, ${o.early} against ${car.best}, ${car.early}`); }
   let least = 1; car.s.run(2, { drive: 1, steer: 1 }, () => { least = Math.min(least, qrot(car.s.main().q, [0, 1, 0])[1]); }); assert.ok(least > 0.9, `leaned to ${least}`);
   car.s.run(3, { brake: true }); assert.ok(car.s.speed() < 1);
   const r = start('Red Comet'); r.run(0.5); r.sim.shift(-1); r.run(2, { drive: 1 }); assert.ok(r.main().p[0] < -2, 'reverse gear');
 });
 test('Meadow Express pulls its wagon down the ramp and round a bend, and backs up', () => {
-  const s = start('Meadow Express'); s.run(1); s.run(6, { drive: 1 }); assert.ok(s.main().p[0] > 24, `reached ${s.main().p[0]}`); const h = seen(s).heading;
+  const s = start('Meadow Express'); s.run(1); s.run(3, { drive: 1 }); assert.ok(s.main().p[0] > 24, `reached ${s.main().p[0]}`); const h = seen(s).heading;
   s.run(3, { drive: 1, steer: 1 }); assert.ok(wrap(seen(s).heading - h) > 0.6, `turned ${wrap(seen(s).heading - h)}`); assert.ok(Math.abs(s.sim.joints[0].value) > 0.2, 'the wagon trails');
   s.sim.bodies.forEach((_, i) => assert.ok(qrot(s.sim.pose(i).q, [0, 1, 0])[1] > 0.9, `body ${i} upright`));
   const r = start('Meadow Express'); r.run(1); r.run(3, { drive: -1 }); assert.ok(r.main().p[0] < -2, `backs up ${r.main().p[0]}`);

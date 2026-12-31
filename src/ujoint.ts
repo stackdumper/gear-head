@@ -26,18 +26,21 @@ export function floating(nodes: Node[], held: (node: number) => boolean, parts: 
   return out;
 }
 
-const SPLIT = 'Its two sides are on separate pieces. Join those with a hinge or a servo first';
+export const SPLIT = 'Its two sides are on separate pieces. Join those with a hinge or a servo first';
 const OFF = 'Its shafts would pull apart here. Put it in line with the hinge pin or the servo, or use two in a row';
 
 /** Why the shafts on the two sides would not stay together, or null when all is well. */
-export function pullsApart(at: V3, from: number, to: number, floats: boolean, joints: Joint[]): string | null {
+export function pullsApart(at: V3, from: number, to: number, floats: boolean, joints: Joint[], links: { a: number; b: number }[] = []): string | null {
   if (from === to) return null;
   const came = new Map<number, Joint | null>([[from, null]]), queue = [from];
   for (let b = queue.shift(); b !== undefined && !came.has(to); b = queue.shift()) for (const j of joints) {
     const next = j.a === b ? j.b : j.b === b ? j.a : -1;
     if (next >= 0 && !came.has(next)) { came.set(next, j); queue.push(next); }
   }
-  if (!came.has(to)) return SPLIT;
+  if (!came.has(to)) { // links hold pieces together as well, but never keep them turning about one spot
+    const near = new Set([from]); for (let n = 0; n < near.size;) { n = near.size; for (const l of [...joints, ...links]) { if (near.has(l.a)) near.add(l.b); if (near.has(l.b)) near.add(l.a); } }
+    return !near.has(to) ? SPLIT : floats ? null : 'Its shafts would pull apart here. Use a drive shaft instead';
+  }
   if (floats) return null;
   for (let b = to; b !== from;) {
     const j = came.get(b)!, ax = axisOf(j.about);

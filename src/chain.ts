@@ -7,6 +7,7 @@ import { compile } from './drivetrain.ts';
 import type { Hit, Ray } from './placement.ts';
 import { GEAR_PITCH, PITCH, called, toothed } from './parts.ts';
 import { chainHitsShock } from './shock.ts';
+import { chainHitsLink } from './link.ts';
 
 /**
  * Chains. A chain is a part whose `pos` is one toothed wheel and whose `to` is the offset to the other one.
@@ -102,6 +103,7 @@ export function chainBlocked(parts: Part[], chain: PartSpec): string | null {
   if (meshes(...ends)) return 'These two gears already turn each other, so they need no chain';
   const run = strands(ends);
   if (chainHitsShock(parts, run)) return 'A shock absorber is in the way of the chain';
+  if (chainHitsLink(parts, run)) return 'A link or drive shaft is in the way of the chain';
   for (const p of parts) {
     if (ends.includes(p)) continue;
     if (isChain(p)) { const e = chainEnds(p, parts); if (e && strands(e).some(t => run.some(s => nearest(s, x => toStrand(x, t)) < 0.2))) return 'Another chain is in the way'; } else if (run.some(s => touches(s, p))) return `The ${lower(p)} is in the way of the chain`;

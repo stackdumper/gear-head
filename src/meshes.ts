@@ -4,19 +4,25 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { V3 } from './math.ts';
 import { ROTS, apply, axisOf, clamp, dot, signOf, sub } from './math.ts';
 import type { PartSpec, Part } from './build.ts';
-import { cells, defOf, dirOf, meshes } from './build.ts';
+import { bladesOf, cells, defOf, dirOf, meshes } from './build.ts';
+import { pitchOf } from './air.ts';
+import { bodyView } from './bodyview.ts';
 import { PALETTE } from './parts.ts';
 import type { ChainView } from './chainview.ts';
 import { sameWay } from './angled.ts';
 import { BEVEL_COLOR, WORM_COLOR, bevelGeo as openBevelGeo, wormGeo } from './angledview.ts';
 import { SPROCKET_COLOR, chainIcon, chainTurn, sprocketGeo } from './chainview.ts';
 import { ShockView } from './shockview.ts';
+import { trackIcon } from './trackview.ts';
+import type { TrackView } from './trackview.ts';
+import { DriveshaftView, LinkView } from './linkview.ts';
+import type { Doing } from './freewheel.ts';
 import type { BendView } from './ujointview.ts';
 
 type Geo = THREE.BufferGeometry;
 export interface Spinner { obj: THREE.Object3D; shaft: number; sign: number; phase: number }
 export interface Bobber { obj: THREE.Object3D; shaft: number; phase: number; amp: number; base: number }
-export interface View { group: THREE.Group; head?: THREE.Group; spinners: Spinner[]; bobbers: Bobber[]; duck?: THREE.Object3D; smoke?: V3; flap?: THREE.Object3D; glow?: THREE.MeshStandardMaterial; chain?: ChainView; shock?: ShockView; bend?: BendView; clutch?: { halves: THREE.Object3D[]; light: THREE.MeshStandardMaterial } }
+export interface View { group: THREE.Group; head?: THREE.Group; spinners: Spinner[]; bobbers: Bobber[]; duck?: THREE.Object3D; smoke?: V3; flap?: THREE.Object3D; glow?: THREE.MeshStandardMaterial; chain?: ChainView; track?: TrackView; shock?: ShockView; link?: LinkView; shaft?: DriveshaftView; bend?: BendView; clutch?: { halves: THREE.Object3D[]; /** how far each half stands off while open */ gaps: number[]; light: THREE.MeshStandardMaterial }; /** a freewheel: pawls that fold in while it runs free, and lights that say what it does */ oneway?: { pawls: THREE.Object3D[]; light: THREE.MeshStandardMaterial } }
 
 const mats = new Map<string, THREE.Material>();
 const mat = (color: string, rough = 0.32, metal = 0, extra: THREE.MeshStandardMaterialParameters = {}) => {
@@ -116,9 +122,20 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
     return obj;
   };
   const ports = () => def.shafts.forEach((s, i) => { for (const d of s.ports) mesh(portGeo(), DARK(), spin(def.engine ? 0 : i, d, s.cell)); });
+  /** Marks on a differential: arrows and rings, yellow where the drive goes in and orange where it comes out. */
+  const ways = () => {
+    const arrow = (at: number, d: number) => { const s = new THREE.Shape(); s.moveTo(at + d * 0.13, 0); s.lineTo(at - d * 0.07, 0.17); s.lineTo(at - d * 0.07, -0.17); return extrude(s, 0.05, 0.01).rotateX(-Math.PI / 2); };
+    const four = (k: string, d: number) => geo(k, () => join(...[0, 1].flatMap(e => [...[0, 1].map(u => arrow(0.38, d).translate(0, 0.465, 0).rotateX(u * Math.PI)), ringX(0.35, 0.055, [0.46, 0, 0])].map(q => q.rotateY(e * Math.PI)))));
+    mesh(four('waysin', -1), YELLOW()); mesh(four('waysout', 1), ORANGE()).rotation.y = Math.PI / 2;
+  };
+  /** The arrow on a gearbox, from where the drive goes in to where it comes out. */
+  const way = (from: number, to: number, w: number, y = 0.49, z = 0) => mesh(geo(`way${def.id}`, () => { const s = new THREE.Shape(), n = to - w * 1.83, t = w * 0.4; s.moveTo(to, 0); s.lineTo(n, w); s.lineTo(n, t); s.lineTo(from, t); s.lineTo(from, -t); s.lineTo(n, -t); s.lineTo(n, -w); return extrude(s, 0.06, 0.01).rotateX(-Math.PI / 2).translate(0, y, z); }), YELLOW());
+  /** A yellow gear on the shaft going in and an orange one on the shaft coming out. */
+  const gearPair = (a: number, x: number, b: number, u: number) => { for (const [i, r, at, m] of [[0, a, x, YELLOW()], [1, b, u, ORANGE()]] as const) mesh(geo(`pair${def.id}${i}`, () => join(rod(r, 0.22, [at, 0, 0], 20), ...Array.from({ length: 10 }, (_, k) => box(0.2, 0.08, 0.07, [at, r, 0]).rotateX((k / 10) * 6.2832)))), m, spin(i)); };
   const bob = (o: THREE.Object3D, phase: number, amp: number) => v.bobbers.push({ obj: o, shaft: 0, phase, amp, base: o.position.y });
   const paint = mat(PALETTE[p.color] ?? PALETTE[0]);
 
+  if (def.shape) { bodyView(p, paint, geo, mesh); return v; }
   switch (def.id) {
     case 'beam': {
       const o = mesh(beamGeo(p.n), paint);
@@ -180,6 +197,36 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
       mesh(geo('emotor', () => join(rod(0.45, 1.5, [0.5, 0, 0], 26), ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => box(1.2, 0.07, 0.07, [0.5, 0.46, 0]).rotateX((i / 8) * Math.PI * 2)))), CREAM());
       mesh(geo('ecaps', () => join(rbox(0.3, 0.92, 0.92, [-0.32, 0, 0]), rbox(0.3, 0.92, 0.92, [1.32, 0, 0]))), ORANGE());
       ports(); break;
+    case 'bigmotor':
+      mesh(geo('bigmotor', () => join(...[0, 1].flatMap(y => [rod(0.44, 2.3, [1, y, 0], 26), ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => box(2, 0.07, 0.07, [1, 0.46, 0]).rotateX((i / 8) * Math.PI * 2).translate(0, y, 0))]))), CREAM());
+      mesh(geo('bigcaps', () => join(...[-0.3, 2.3].map(x => rbox(0.34, 1.92, 0.94, [x, 0.5, 0], 0.1)))), ORANGE());
+      mesh(geo('bigbox', () => join(rbox(1, 0.34, 0.6, [1, 1.52, 0], 0.06), ...[-0.18, 0, 0.18].map(z => rod(0.05, 1.5, [1.6, 1.5, z], 10)))), DARK());
+      ports(); break;
+    case 'single': {
+      mesh(geo('onecase', () => join(rod(0.45, 0.8, [0, 0, 0], 26), rbox(0.7, 0.3, 0.9, [0, -0.32, 0], 0.06))), DARK());
+      mesh(geo('onefins', () => join(...[0, 1, 2, 3].map(i => post(0.38 - i * 0.02, 0.09, [0, 0.55 + i * 0.16, 0], 22)), post(0.26, 0.7, [0, 0.8, 0]))), GREY());
+      mesh(geo('onetank', () => rbox(0.5, 0.36, 0.3, [0, 0.7, -0.36], 0.1)), mat('#4f9d69')); mesh(geo('onepipe', () => join(rod(0.07, 0.5, [-0.15, 0.95, 0.34]), rbox(0.44, 0.24, 0.2, [-0.3, 0.7, 0.38], 0.06))), STEEL());
+      const o = mesh(geo('onecap', () => post(0.1, 0.24)), YELLOW()); o.position.set(0, 1.26, 0); bob(o, 0, 0.09); v.smoke = [-0.55, 0.7, 0.38]; ports(); break;
+    }
+    case 'four': {
+      mesh(geo('fourcase', () => join(rbox(3.94, 0.92, 0.92, [1.5, 0, 0], 0.1), rbox(3.7, 0.5, 0.7, [1.5, 0.62, 0], 0.05))), DARK());
+      mesh(geo('fourcover', () => join(rbox(3.6, 0.36, 0.6, [1.5, 1.08, 0], 0.1), ...[0, 1, 2, 3].map(x => rod(0.09, 0.3, [x, 1.28, 0], 12)))), mat('#3d7ea6'));
+      mesh(geo('fourpipes', () => join(...[0, 1, 2, 3].map(x => post(0.08, 0.6, [x, 0.55, 0.42])), rod(0.1, 3.9, [1.3, 0.26, 0.45], 14))), STEEL());
+      mesh(geo('fourfan', () => join(...[0, 1, 2, 3].map(i => box(0.06, 0.8, 0.16, [0, 0, 0]).rotateX((i * Math.PI) / 4).translate(3.42, 0.62, 0)))), YELLOW());
+      for (const x of [0, 1, 2, 3]) { const o = mesh(geo('fourpush', () => post(0.08, 0.26)), BRASS()); o.position.set(x, 1.36, 0); bob(o, x === 0 || x === 3 ? 0 : Math.PI, 0.06); }
+      v.smoke = [-0.75, 0.26, 0.45]; ports(); break;
+    }
+    case 'v12': {
+      const both = (f: (s: number) => Geo) => join(f(1), f(-1));
+      mesh(geo('xcase', () => join(rbox(4.94, 0.92, 1.6, [2, 0, 0], 0.12), rbox(4.8, 0.4, 2.8, [2, -0.24, 0], 0.1))), DARK());
+      mesh(geo('xbank', () => both(s => rbox(4.5, 0.75, 0.74, [2, 0.62, 0], 0.08).rotateX(s * 0.62))), GREY());
+      mesh(geo('xcover', () => both(s => join(rbox(4.4, 0.22, 0.6, [2, 1.08, 0], 0.08), ...[0, 1, 2, 3, 4, 5].map(i => rod(0.1, 0.3, [0.1 + i * 0.76, 1.2, 0], 12))).rotateX(s * 0.62))), mat('#f2b632'));
+      mesh(geo('xpipes', () => both(s => join(rod(0.15, 4.4, [1.8, 0.12, s * 1.28], 16), ...[0, 1, 2, 3, 4, 5].map(i => rod(0.08, 0.5).rotateY(Math.PI / 2).rotateX(s * 0.5).translate(0.1 + i * 0.76, 0.34, s * 1.05))))), STEEL());
+      mesh(geo('xturbo', () => both(s => join(new THREE.TorusGeometry(0.3, 0.17, 12, 26).rotateY(Math.PI / 2).translate(4.1, 0.75, s * 1.05), rod(0.2, 0.5, [4.2, 0.75, s * 1.05], 20, 0.3)))), BRASS());
+      mesh(geo('xintake', () => join(rbox(3.6, 0.3, 0.5, [1.9, 1.24, 0], 0.12), ...[0.4, 1.4, 2.4, 3.4].map(x => rbox(0.5, 0.1, 0.56, [x, 1.42, 0], 0.03)))), mat('#d9483b'));
+      for (let i = 0; i < 3; i++) { const o = mesh(geo('xflap', () => post(0.14, 0.3, [0, 0, 0], 14, 0.2)), STEEL()); o.position.set(0.9 + i, 1.5, 0); bob(o, (i * Math.PI) / 1.5, 0.05); }
+      v.smoke = [-0.6, 0.12, 1.28]; ports(); break;
+    }
     case 'petrol': {
       mesh(geo('pcase', () => rbox(1.94, 0.92, 0.92, [0.5, 0, 0], 0.1)), DARK());
       mesh(geo('pfins', () => join(...[0, 1].flatMap(x => [0, 1, 2, 3].map(i => post(0.4 - i * 0.01, 0.09, [x, 0.55 + i * 0.16, 0], 22))), ...[0, 1].map(x => post(0.31, 0.7, [x, 0.8, 0])))), GREY());
@@ -217,27 +264,40 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
     case 'sprocket8': case 'sprocket16': case 'sprocket24': case 'sprocket40':
       mesh(sprocketGeo(def.sprocket!.teeth), mat(SPROCKET_COLOR[def.sprocket!.teeth]), spin(0)); break;
     case 'chain': chainIcon(g, t => mesh(gearGeo(t), mat(GEAR_COLOR[t]))); break; // on the bench, chains are fitted to their ends instead
+    case 'track': trackIcon(g, () => { const o = new THREE.Group(); mesh(tyreGeo(1, 0.8), RUBBER(), o); mesh(rimGeo(1, 0.8), CREAM(), o); return o; }); break; // on the bench it is laid round its wheels instead
     case 'wheelS': case 'wheelM': case 'wheelL': {
       const s = spin(0), { r, w } = def.wheel!;
       mesh(tyreGeo(r, w), RUBBER(), s); mesh(rimGeo(r, w), def.id === 'wheelL' ? YELLOW() : CREAM(), s); mesh(geo('stub', () => crossAxle(1, 0)), DARK(), s); break;
     }
     case 'prop': {
-      const s = spin(0), tilt = p.tune ? -0.45 : 0.45;
+      const s = spin(0), tilt = bladesOf(p) * 0.45 * Math.sqrt(pitchOf(p));
       mesh(geo(`blades${tilt}`, () => join(...[0, 1, 2].map(i => rbox(0.07, 1.25, 0.34, [0, 0.8, 0], 0.03).rotateY(tilt).rotateX((i / 3) * Math.PI * 2)))), mat('#d9483b'), s);
       mesh(geo('spinner', () => join(rod(0.22, 0.4, [0, 0, 0], 18), new THREE.SphereGeometry(0.22, 16, 10).translate(0.2, 0, 0), crossAxle(1, 0))), CREAM(), s); break;
     }
     case 'propL': {
-      const s = spin(0), tilt = p.tune ? -0.45 : 0.45, three = (k: string, make: () => Geo) => geo(k, () => join(...[0, 1, 2].map(i => make().rotateX((i / 3) * Math.PI * 2))));
+      const s = spin(0), tilt = bladesOf(p) * 0.45 * Math.sqrt(pitchOf(p)), three = (k: string, make: () => Geo) => geo(k, () => join(...[0, 1, 2].map(i => make().rotateX((i / 3) * Math.PI * 2))));
       mesh(three(`bigblades${tilt}`, () => join(rbox(0.09, 1.7, 0.5, [0, 1.15, 0], 0.04).rotateY(tilt), post(0.12, 0.6, [0, 0.3, 0]))), DARK(), s);
       mesh(three(`bigtips${tilt}`, () => rbox(0.09, 0.42, 0.5, [0, 2.21, 0], 0.04).rotateY(tilt)), YELLOW(), s);
       mesh(geo('bigspinner', () => join(rod(0.42, 0.7, [0, 0, 0], 24), new THREE.SphereGeometry(0.42, 22, 14).scale(1.3, 1, 1).translate(0.3, 0, 0), new THREE.SphereGeometry(0.42, 22, 14).scale(0.5, 1, 1).translate(-0.33, 0, 0))), mat('#d9483b'), s); break;
     }
     case 'corner':
       mesh(frameGeo(1), GREY()); mesh(bevelGeo(), YELLOW(), spin(0)); mesh(bevelGeo(), ORANGE(), spin(1, [0, 0, 1])); ports(); break;
+    case 'tee': { // orange like its two outputs, with a bar that shows they are one shaft
+      mesh(frameGeo(1), ORANGE()); mesh(bevelGeo(), YELLOW(), spin(0)); const out = spin(1, [0, 0, 1]);
+      mesh(geo('teebevels', () => join(bevelGeo().clone(), bevelGeo().clone().rotateY(Math.PI), rod(0.12, 0.9))), CREAM(), out); ports(); break;
+    }
     case 'diff': {
       mesh(frameGeo(1), mat('#3d7ea6')); mesh(bevelGeo(), YELLOW(), spin(0));
       mesh(geo('bevelS', () => bevelGeo().clone().scale(0.75, 0.75, 0.75)), ORANGE(), spin(1, [0, 0, 1])); mesh(geo('bevelS', () => bevelGeo()), ORANGE(), spin(2, [0, 0, -1]));
-      ports(); break;
+      ways(); ports(); break;
+    }
+    case 'lockdiff': { // dark, with a red collar on one output that slides in and grips when it locks
+      mesh(frameGeo(1), DARK()); mesh(bevelGeo(), YELLOW(), spin(0)); mesh(geo('bevelS', () => bevelGeo().clone().scale(0.75, 0.75, 0.75)), ORANGE(), spin(1, [0, 0, 1]));
+      const out = spin(2, [0, 0, -1]), dog = new THREE.Group(); mesh(geo('bevelS', () => bevelGeo()), ORANGE(), out); out.add(dog);
+      mesh(geo('lockdog', () => join(rod(0.31, 0.12, [0.33, 0, 0], 24), ...[0, 1, 2, 3, 4, 5].map(i => box(0.16, 0.1, 0.12, [0.23, 0.27, 0]).rotateX((i * Math.PI) / 3)))), mat('#d9483b'), dog);
+      const light = new THREE.MeshStandardMaterial({ color: '#8d979c', roughness: 0.4 }); // its own, as it shows whether this one is locked
+      mesh(geo('locklight', () => join(...[-0.41, 0.41].flatMap(a => [-0.41, 0.41].map(c => rbox(0.17, 0.98, 0.17, [a, 0, c], 0.03))))), light);
+      v.clutch = { halves: [dog], gaps: [0.16], light }; ways(); ports(); showClutch(v, !!p.tune, 1); break;
     }
     case 'worm': {
       mesh(frameGeo(1), mat('#8c6bb1'));
@@ -245,11 +305,37 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
       const s = spin(1, [0, 0, 1]);
       mesh(geo('wormwheel', () => join(rod(0.2, 0.3, [0, 0, 0], 16), ...Array.from({ length: 10 }, (_, i) => box(0.28, 0.1, 0.06, [0, 0.21, 0]).rotateX((i / 10) * 6.2832)))), BRASS(), s); ports(); break;
     }
+    case 'twospeed': { // one stud, two pairs of little gears in the open
+      mesh(frameGeo(1), CREAM()); gearPair(0.19, -0.12, 0.33, 0.14); way(-0.3, 0.42, 0.22); ports(); break;
+    }
     case 'gearbox': {
-      mesh(frameGeo(2), mat('#4f9d69'));
-      const small = (k: string, r: number, x: number) => geo(k, () => join(rod(r, 0.22, [x, 0, 0], 20), ...Array.from({ length: 10 }, (_, i) => box(0.2, 0.08, 0.07, [x, r, 0]).rotateX((i / 10) * 6.2832))));
-      mesh(small('gb1', 0.2, 0.1), YELLOW(), spin(0)); mesh(small('gb2', 0.32, 0.85), ORANGE(), spin(1));
-      mesh(geo('gbarrow', () => { const s = new THREE.Shape(); s.moveTo(1.3, 0); s.lineTo(0.75, 0.3); s.lineTo(0.75, 0.12); s.lineTo(-0.3, 0.12); s.lineTo(-0.3, -0.12); s.lineTo(0.75, -0.12); s.lineTo(0.75, -0.3); return extrude(s, 0.06, 0.01).rotateX(-Math.PI / 2).translate(0, 0.49, 0); }), YELLOW());
+      mesh(frameGeo(2), mat('#4f9d69')); gearPair(0.2, 0.1, 0.32, 0.85);
+      way(-0.3, 1.3, 0.3); ports(); break;
+    }
+    case 'sixspeed': { // racing red, with six gears in a row above the shaft and a lever on top
+      mesh(frameGeo(2), mat('#d9483b')); gearPair(0.2, 0.1, 0.32, 0.85);
+      mesh(geo('sixcase', () => join(rbox(1.92, 0.16, 0.92, [0.5, 0.56, 0], 0.04), rbox(1.92, 0.2, 0.92, [0.5, 1.37, 0], 0.06), ...[-0.4, 1.4].map(x => rbox(0.12, 0.8, 0.92, [x, 0.96, 0], 0.04)))), mat('#d9483b'));
+      mesh(geo('sixgears', () => join(rod(0.09, 1.8, [0.5, 0.97, 0], 12), ...[0.22, 0.26, 0.3, 0.33, 0.29, 0.24].map((r, i) => rod(r, 0.17, [-0.17 + i * 0.27, 0.97, 0], 18)))), BRASS());
+      mesh(geo('sixstick', () => join(post(0.16, 0.12, [0.5, 1.5, 0], 16, 0.1), post(0.045, 0.62, [0, 0.31, 0], 10).rotateZ(-0.22).translate(0.5, 1.5, 0))), DARK()); mesh(geo('sixknob', () => new THREE.SphereGeometry(0.15, 16, 12).translate(0.66, 2.12, 0)), CREAM());
+      way(-0.3, 1.3, 0.26, 0.5); ports(); break;
+    }
+    case 'heavybox': { // a cast iron lump with ribs and bolts, and an orange end where all that force comes out
+      mesh(geo('heavycase', () => join(rbox(2.6, 1.84, 2.6, [1, 0.5, 0], 0.16), ...[0.1, 0.7, 1.3, 1.9].map(x => rbox(0.16, 1.96, 2.86, [x, 0.5, 0], 0.05)))), mat('#4d5a63', 0.55, 0.25));
+      mesh(geo('heavynear', () => rbox(0.2, 1.94, 2.9, [-0.36, 0.5, 0], 0.06)), YELLOW()); mesh(geo('heavyfar', () => rbox(0.2, 1.94, 2.9, [2.36, 0.5, 0], 0.06)), ORANGE());
+      mesh(geo('heavybolts', () => join(...[-0.47, 2.47].flatMap(x => [-0.28, 0.5, 1.28].flatMap(y => [-1.25, 1.25].map(z => rod(0.09, 0.1, [x, y, z], 6)))), ...[-0.47, 2.47].map(x => rod(0.42, 0.08, [x, 0, 0], 24)))), STEEL());
+      mesh(geo('heavyoil', () => join(post(0.16, 0.2, [0.4, 1.52, 0.8], 16), rbox(0.5, 0.1, 0.5, [1.6, 1.5, 0.8], 0.03))), BRASS());
+      way(-0.2, 2.2, 0.42, 1.5); ports(); break;
+    }
+    case 'autobox': { // a big round drum in front, a smooth case behind it, and an oil cooler
+      mesh(geo('autodrum', () => join(rod(0.47, 0.5, [-0.2, 0, 0], 30), rod(0.47, 0.3, [0.2, 0, 0], 30, 0.4))), YELLOW());
+      mesh(geo('autocase', () => join(rbox(1.9, 0.92, 0.92, [1.5, 0, 0], 0.22), rbox(2.84, 0.72, 0.9, [1, 0.94, 0], 0.26), rbox(0.3, 0.4, 0.8, [-0.2, 0.55, 0], 0.06))), mat('#8fb3c4', 0.28, 0.15));
+      mesh(geo('autofins', () => join(...Array.from({ length: 7 }, (_, i) => rbox(0.06, 0.46, 0.98, [0.4 + i * 0.2, 0.92, 0], 0.02)))), DARK());
+      mesh(geo('autoend', () => ringX(0.36, 0.08, [2.42, 0, 0])), ORANGE());
+      way(-0.1, 2.2, 0.26, 1.31); ports(); break;
+    }
+    case 'lowrange': { // a tiny gear turning a big one: that is all it does
+      mesh(frameGeo(2), mat('#a87c50', 0.5)); gearPair(0.13, 0, 0.41, 0.72);
+      mesh(geo('lowlever', () => join(post(0.05, 0.5, [0, 0.25, 0], 10).rotateZ(0.5).translate(1.2, 0.42, 0.28), new THREE.SphereGeometry(0.12, 14, 10).translate(0.95, 0.87, 0.28))), mat('#d9483b')); way(-0.3, 1.3, 0.2, 0.49, -0.15);
       ports(); break;
     }
     case 'steer':
@@ -295,13 +381,25 @@ export function makeView(p: PartSpec, holes: 'x' | 'y' | 'z' = 'z'): View {
       const to = p.to ?? [0, 2.4, 0.5], s = new ShockView(to, p.tune ?? 0); s.lay([p.pos[0], p.pos[1] + 0.5, p.pos[2]], [p.pos[0] + to[0], p.pos[1] + to[1] + 0.5, p.pos[2] + to[2]]);
       g.position.set(0, 0, 0); g.quaternion.identity(); g.add(s.group); v.shock = s; break;
     }
+    case 'link': { const s = new LinkView({ ...p, to: p.to ?? [0, 1.8, 2] }, paint); g.position.set(0, 0, 0); g.quaternion.identity(); g.add(s.group); v.link = s; break; }
+    case 'driveshaft': { const s = new DriveshaftView({ ...p, to: p.to ?? [2.6, 1.2, 0] }); g.position.set(0, 0, 0); g.quaternion.identity(); g.add(s.group); v.shaft = s; break; }
     case 'clutch': {
       mesh(frameGeo(1), mat('#d9483b'));
       const light = new THREE.MeshStandardMaterial({ color: '#8d979c', roughness: 0.4 }); // its own, as it shows whether this clutch is joined
       mesh(geo('clutchlight', () => join(...[0, 1, 2, 3].map(i => rbox(0.5, 0.1, 0.16, [0, 0.42, 0.34], 0.03).rotateX((i * Math.PI) / 2)))), light);
       const half = geo('clutchhalf', () => join(rod(0.33, 0.12, [0.16, 0, 0], 24), rod(0.14, 0.2, [0.3, 0, 0], 14), ...[0, 1, 2, 3].map(i => box(0.2, 0.17, 0.13, [0.03, 0.22, 0]).rotateX((i * Math.PI) / 2 + 0.38))));
       const halves = ([[0, -1, YELLOW()], [1, 1, ORANGE()]] as const).map(([i, d, m]) => { const o = spin(i, [d, 0, 0]); mesh(half, m, o); return o.parent!; });
-      v.clutch = { halves, light }; ports(); showClutch(v, !!p.tune, 1); break;
+      v.clutch = { halves, gaps: [-0.13, 0.13], light }; ports(); showClutch(v, !!p.tune, 1); break;
+    }
+    case 'freewheel': { // a yellow drum with pawls inside an orange ring with teeth like a saw, and an arrow on every side from one to the other
+      mesh(geo('waynear', () => join(rbox(0.28, 0.94, 0.94, [-0.35, 0, 0], 0.05), ringX(0.33, 0.06, [-0.47, 0, 0]), ...[-0.4, 0.4].flatMap(a => [-0.4, 0.4].map(c => rbox(0.7, 0.13, 0.13, [0, a, c], 0.03))))), YELLOW()); mesh(geo('wayfar', () => join(...[0, 1, 2, 3].map(i => rbox(0.2, 0.13, 0.94, [0.39, 0.405, 0], 0.03).rotateX((i * Math.PI) / 2)))), ORANGE());
+      mesh(geo('wayarrows', () => join(...[0, 1, 2, 3].map(i => { const s = new THREE.Shape(); s.moveTo(0.46, 0); s.lineTo(0.08, 0.31); s.lineTo(0.08, 0.13); s.lineTo(-0.3, 0.13); s.lineTo(-0.3, -0.13); s.lineTo(0.08, -0.13); s.lineTo(0.08, -0.31); return extrude(s, 0.07, 0.01).rotateX(-Math.PI / 2).translate(0, 0.47, 0).rotateX((i * Math.PI) / 2); }))), DARK());
+      const light = new THREE.MeshStandardMaterial({ color: '#8d979c', roughness: 0.4 }); // its own, as it shows what this one does
+      mesh(geo('waylight', () => join(...[0, 1, 2, 3].map(i => join(...[-1, 1].map(s => rbox(0.46, 0.08, 0.13, [0.03, 0.44, s * 0.265], 0.02))).rotateX((i * Math.PI) / 2)))), light);
+      const drum = spin(0, [-1, 0, 0]), ring = spin(1, [1, 0, 0]); mesh(geo('waydrum', () => rod(0.15, 0.7, [0.1, 0, 0], 16)), YELLOW(), drum);
+      mesh(geo('wayring', () => join(rod(0.31, 0.12, [0.32, 0, 0], 22), ...Array.from({ length: 9 }, (_, i) => box(0.2, 0.1, 0.05, [0.2, 0.27, 0]).rotateX((i / 9) * 6.2832)))), ORANGE(), ring);
+      const pawls = [0, 1, 2].map(i => { const hold = new THREE.Group(), o = new THREE.Group(); hold.rotation.x = (i / 3) * Math.PI * 2; o.position.set(-0.16, 0.13, 0); drum.add(hold); hold.add(o); mesh(geo('waypawl', () => box(0.2, 0.2, 0.09, [0, 0.07, 0])), STEEL(), o); return o; });
+      v.oneway = { pawls, light }; ports(); showFreewheel(v, p.tune ? 'locked' : 'rests', 1); break;
     }
     case 'turn': case 'slide': {
       const n = def.cells.length, head = new THREE.Group(); place(head); v.head = head;
@@ -319,8 +417,14 @@ const headGeo = (n: number) => geo(`face${n}`, () => join(rod(0.44, 0.14, [n - 0
 /** Joined: teeth together and a green light. Open: a gap you can see through, and no light. */
 export function showClutch(v: View, joined: boolean, ease = 0.3) {
   if (!v.clutch) return;
-  v.clutch.halves.forEach((h, i) => { const goal = (i ? 1 : -1) * (joined ? 0 : 0.13); h.position.x += (goal - h.position.x) * ease; });
+  v.clutch.halves.forEach((h, i) => { const goal = joined ? 0 : v.clutch!.gaps[i]; h.position.x += (goal - h.position.x) * ease; });
   v.clutch.light.color.set(joined ? '#5fcf80' : '#8d979c'); v.clutch.light.emissive.set(joined ? '#2f9d55' : '#000000');
+}
+
+const WAYS: Record<Doing, [string, string, number]> = { rests: ['#8d979c', '#000000', 0], drives: ['#5fcf80', '#2f9d55', 0], free: ['#eef3f5', '#000000', 1.05], locking: ['#ff8a70', '#7a1d10', 0], locked: ['#e2412f', '#a5200f', 0] };
+/** Green while it drives, white with its pawls folded in while it runs free, red once it is locked. */
+export function showFreewheel(v: View, does: Doing, ease = 0.3) {
+  if (!v.oneway) return; const [color, glow, fold] = WAYS[does]; for (const o of v.oneway.pawls) o.rotation.x += (fold - o.rotation.x) * ease; v.oneway.light.color.set(color); v.oneway.light.emissive.set(glow);
 }
 
 /** Which way should the holes of a beam face? Towards any axle that crosses it, else sideways. */

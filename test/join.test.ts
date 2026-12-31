@@ -15,7 +15,7 @@ const bench = (gear: number, holes: number, y = 5) => { const b = new Build(); b
 const hover = (b: Build, id: string, to: V3, from: V3 = [to[0], to[1], 20], carried = false) => { const ray = { o: from, d: norm(sub(to, from)) }, h = pick(b, ray); return join(b, id, h, ray, h && propose(b, { id, n: 1, color: 0, turn: 0 }, h), carried)!; };
 
 test('an 8T beside a 16T one hole along: the gear a click offers does join on the ring', () => {
-  const b = bench(16, 1), r = hover(b, 'gear8', [1.2, 5, 0.5]); assert.match(r.why!, /never join/); assert.match(r.why!, /8Ts for both/); assert.equal(r.take, 'gear16');
+  const b = bench(16, 1), r = hover(b, 'gear8', [1.2, 5, 0.5]); assert.match(r.why!, /never join directly, only with a chain/); assert.match(r.why!, /8Ts for both/); assert.equal(r.take, 'gear16');
   assert.deepEqual(r.rings[0].pos, [2, 5, 1]); const next = hover(b, r.take!, r.rings[0].pos); assert.equal(next.why, null); assert.match(next.say!, /Joins the 16T/);
   b.place([next.part]); assert.equal(compile(b.parts).constraints.length, 1);
   assert.equal(hover(b, 'gear16', [2, 5, 1.5]).say, null); // still pointing at it: nothing that sounds as if it did not work
@@ -29,6 +29,10 @@ test('gears that do not quite reach say so, before and after', () => {
   const b = bench(16, 2), r = hover(b, 'gear8', [2, 5, 0.5]); assert.equal(r.why, null); assert.match(r.say!, /A 16T would join it here/);
   b.place([r.part]); assert.match(notTouching(b, b.parts[4])!, /16T/); assert.equal(notTouching(bench(16, 2), b.parts[0]), null);
   const c = bench(24, 4); assert.match(hover(c, 'gear24', [4, 5, 0.5]).say!, /Too far.*ring.*chain/);
+});
+test('16T gears beside other sizes ask for a chain, whichever of the two is in hand', () => {
+  for (const [have, hold] of [[16, 8], [16, 24], [16, 40], [8, 16], [24, 16], [40, 16]]) { const holes = Math.ceil((have + hold) / 16), b = bench(have, holes), r = hover(b, `gear${hold}`, [holes, 5, 0.5]); assert.equal(r.why, null); assert.match(r.say!, /only with a chain/, `${have} ${hold}`); b.place([r.part]); assert.match(notTouching(b, b.parts.at(-1)!)!, /need a chain/); }
+  const b = bench(24, 4); b.place([spec('gear24', [4, 5, 1], Zs)]); assert.doesNotMatch(notTouching(b, b.parts.at(-1)!)!, /chain/);
 });
 test('every suggestion is true, for every pair and distance', () => {
   let asked = 0;

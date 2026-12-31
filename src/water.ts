@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE } from './ground.ts';
+import { HAZE } from './scenery.ts';
 import { POND, groundAt } from './world.ts';
 
 /** The pond: clear at the edge and deep in the middle, with the sky in it. It knows its own depth, so the shore needs no second pass. */
@@ -18,7 +19,7 @@ export function pondWater(sky: Record<'top' | 'low' | 'sun' | 'dir', THREE.IUnif
         float web = smoothstep(.05, .0, abs(a + b - 1.)) * smoothstep(120., 30., far) * (1. - k * .8) * .15; body += web * vec3(.9, 1., .9) * day;
         float f = .06 + .78 * pow(1. - max(dot(-v, n), 0.), 4.); vec3 c = mix(body, mirror, f) + sun * pow(max(dot(r, dir), 0.), 260.) * 2.2;
         float foam = smoothstep(.16, .05, d + (b - .5) * .16 + sin(time * .9 + a * 5.) * .02); c = mix(c, vec3(.93, .97, .92) * day, foam * .75);
-        c = mix(c, haze, smoothstep(90., 260., far)); gl_FragColor = vec4(c, max(mix(.62, .95, k), foam * .85) * smoothstep(-.12, .02, d));
+        c = mix(c, haze, 1. - exp(-far * far * ${(HAZE * HAZE).toExponential(4)})); gl_FragColor = vec4(c, max(mix(.62, .95, k), foam * .85) * smoothstep(-.12, .02, d));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` });

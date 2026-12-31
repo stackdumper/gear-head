@@ -30,7 +30,8 @@ for (let i = 0; i < LOOP.length; i++) {
 const PADS = [{ x: -46, z: 22, r: 16 }, { x: 79.5, z: 34, r: 7 }, { x: 43, z: -34, r: 9 },
   // where errands start and end
   { x: 38, z: 13, r: 4 }, { x: 56, z: -22, r: 4 }, { x: -34, z: -6, r: 5 }, { x: -14, z: 32, r: 4 }, { x: 30, z: 57, r: 7 }];
-function hills(x: number, z: number) {
+/** The lie of the meadow without its lane. It goes on past the edge, where the wider land takes over from it. */
+export function hills(x: number, z: number) {
   let h = rolling(x, z);
   for (const p of PADS) h = lerp(rolling(p.x, p.z), h, smooth(p.r, p.r * 1.7, Math.hypot(x - p.x, z - p.z)));
   return h;
@@ -42,10 +43,12 @@ function rolling(x: number, z: number) {
   h = lerp(DECK.ground, h, smooth(24, 58, r));
   const p = Math.hypot(x - POND.x, z - POND.z);
   h = lerp(-3, h, smooth(POND.r * 0.45, POND.r * 1.55, p));
-  return h + 20 * smooth(110, 155, r);
+  return h;
 }
 const roadH = ROAD.map(([x, z]) => hills(x, z)).map((_, i, a) => { let s = 0; for (let k = -14; k <= 14; k++) s += a[(i + k + a.length) % a.length]; return s / 29; });
 
+/** Half of what every road and bridge of the wide land leaves clear, so that a machine fifteen studs wide has room to steer; and half the width of the dirt itself. */
+export const CLEAR = 12, ROAD_HALF = 10.5;
 /** A bend that joins the two legs of the lane, so laps need not squeeze round the foot of the ramp. Only painted: the ground there is level enough. */
 export const LINK: [number, number][] = Array.from({ length: 28 }, (_, i) => [51 + 0.038 * (13.5 - i) ** 2, 17 - i]);
 export const linkAt = (x: number, z: number) => Math.min(...LINK.map(p => Math.hypot(p[0] - x, p[1] - z)));
@@ -54,27 +57,55 @@ export function roadAt(x: number, z: number) {
   for (let i = 0; i < ROAD.length; i++) { const d = (ROAD[i][0] - x) ** 2 + (ROAD[i][1] - z) ** 2; if (d < best) { best = d; bi = i; } }
   return { d: Math.sqrt(best), h: roadH[bi] };
 }
+/** Four tracks out of the meadow, the first straight ahead from the bench, from the lane to where the roads of the wider land begin. The same for every world. */
+export const EXITS: { pts: [number, number][]; h: number[]; /** half as wide as the lane where they leave it, and soon as wide as the roads */ half: number[] }[] = ([[[52, -4], [72, 0], [98, 0], [124, 0], [150, 0], [190, 0]], [[20, -98], [22, -112], [26, -130], [32, -150], [40, -186]], [[-90, -36], [-106, -38], [-126, -42], [-150, -46], [-186, -52]], [[0, 85], [2, 100], [4, 122], [2, 150], [-6, 186]]] as [number, number][][]).map(line => {
+  const pts: [number, number][] = []; for (let i = 0; i < line.length - 1; i++) for (let k = 0; k < 8; k++) { const t = k / 8; pts.push([lerp(line[i][0], line[i + 1][0], t), lerp(line[i][1], line[i + 1][1], t)]); } pts.push(line.at(-1)!);
+  const raw = pts.map(p => hills(...p)), from = roadAt(...pts[0]).h; return { pts, half: raw.map((_, i) => lerp(4, ROAD_HALF, smooth(0, 9, i))), h: raw.map((_, i) => { let s = 0; for (let k = -7; k <= 7; k++) s += raw[Math.min(raw.length - 1, Math.max(0, i + k))]; return lerp(from, s / 15, smooth(0, 9, i)); }) };
+});
+/** The nearest of those tracks: how far off, and how high it runs and how wide it is there. */
+export function exitAt(x: number, z: number) {
+  let best = 1e9, h = 0, half = 4; for (const e of EXITS) for (let i = 0; i < e.pts.length - 1; i++) {
+    const [a, b] = e.pts[i], u = e.pts[i + 1][0] - a, w = e.pts[i + 1][1] - b, t = Math.max(0, Math.min(1, ((x - a) * u + (z - b) * w) / (u * u + w * w))), p = a + u * t - x, q = b + w * t - z, d = p * p + q * q; if (d < best) { best = d; h = lerp(e.h[i], e.h[i + 1], t); half = lerp(e.half[i], e.half[i + 1], t); } }
+  return { d: Math.sqrt(best), h, half };
+}
 const grid = new Float32Array((CELLS + 1) ** 2);
 export const roadDist = new Float32Array((CELLS + 1) ** 2);
 for (let j = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++) {
   const x = j * STEP - SIZE / 2, z = i * STEP - SIZE / 2, k = j * (CELLS + 1) + i, r = roadAt(x, z);
   roadDist[k] = r.d;
   grid[k] = lerp(r.h, hills(x, z), smooth(4.5, 15, r.d));
+  const e = exitAt(x, z), bank = lerp(12, 9 + Math.min(Math.abs(grid[k] - e.h) * 1.8, 52), smooth(105, 145, Math.max(Math.abs(x), Math.abs(z)))); // towards the edge the banks grow like those of the roads outside
+  if (e.d < CLEAR + 1 + bank) grid[k] = lerp(e.h, grid[k], Math.max(smooth(CLEAR + 1, CLEAR + 1 + bank, e.d), 1 - smooth(4, 12, r.d)));
 }
 /** Column-major (x is the column), as the physics heightfield expects. */
 export const HEIGHTS = grid;
+/** Far from home everything is counted from a nearer point, so that numbers stay small and exact. Add this to get a place in the world. It is zero for thousands of studs round the meadow. */
+export const frame = { x: 0, z: 0 };
+/** The land beyond the meadow; see land.ts. */
+let beyond: (x: number, z: number) => number = hills;
+export const setBeyond = (f: (x: number, z: number) => number) => { beyond = f; };
 /** Exact height of the ground mesh: each square is two triangles, split the same way in physics and rendering. */
 export function groundAt(x: number, z: number) {
+  if (x < -SIZE / 2 || x > SIZE / 2 || z < -SIZE / 2 || z > SIZE / 2 || frame.x || frame.z) return beyond(x + frame.x, z + frame.z);
   const u = Math.min(CELLS - 1e-3, Math.max(0, (x + SIZE / 2) / STEP)), v = Math.min(CELLS - 1e-3, Math.max(0, (z + SIZE / 2) / STEP));
   const j = Math.floor(u), i = Math.floor(v), a = u - j, b = v - i, g = (jj: number, ii: number) => grid[jj * (CELLS + 1) + ii];
   const p = g(j, i), q = g(j + 1, i), r = g(j, i + 1), s = g(j + 1, i + 1);
   return a + b < 1 ? p + a * (q - p) + b * (r - p) : s + (1 - a) * (r - s) + (1 - b) * (q - s);
 }
 
+/** The jump on the far straight: a hump of planks across the lane, from `from` to `to`, with a ramp of `long` studs at each end. */
+const HUMP = { x: -95, from: 1, to: 6, long: 15, top: 0.15, half: 10 };
+{ // the ground stays under it on both sides
+  const { x: X, from, to, long, top, half } = HUMP, a = groundAt(X, from - long), b = groundAt(X, to + long);
+  for (let j = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++) {
+    const off = Math.abs(j * STEP - SIZE / 2 - X) - half - 1, z = i * STEP - SIZE / 2; if (off > 12 || z < from - long - 1 || z > to + long + 1) continue;
+    const over = z < from ? lerp(a, top, Math.max(0, (z - from + long) / long)) : z > to ? lerp(top, b, Math.min(1, (z - to) / long)) : top, k = j * (CELLS + 1) + i; grid[k] = Math.min(grid[k], over + Math.max(0, off) * 0.7);
+  }
+}
 /** Lantern posts on alternating sides of the lane, clear of the ramp. */
 export const LANTERNS: V3[] = [];
 for (let i = 12; i < ROAD.length; i += 24) {
-  const [x, z] = ROAD[i], [u, w] = ROAD[(i + 1) % ROAD.length], l = Math.hypot(u - x, w - z), side = ((i - 12) / 24) % 2 ? 7.4 : -7.4;
+  const [x, z] = ROAD[i], [u, w] = ROAD[(i + 1) % ROAD.length], l = Math.hypot(u - x, w - z), side = ((i - 12) / 24) % 2 ? 10.4 : -10.4;
   const px = x + ((w - z) / l) * side, pz = z - ((u - x) / l) * side;
   if (px > 45 || Math.abs(pz) > 14) LANTERNS.push([px, groundAt(px, pz), pz]);
 }
@@ -86,22 +117,25 @@ export interface Prop {
   pos: V3; yaw?: number; pitch?: number;
   mass?: number; // dynamic when set
   job?: number; // cargo that belongs to an errand
+  gives?: ['post' | 'hedge', number]; // breaks when hit hard; which of its kind it is
 }
 export const PROPS: Prop[] = [];
 export const TREES: { x: number; y: number; z: number; s: number; kind: number }[] = [];
+/** How big a tree of the meadow is drawn, as a part of one ten studs high. */
+export const treeSize = (t: { s: number; kind: number }) => t.s * (t.kind ? 1.55 : 1.3);
 
 const slopeLen = Math.hypot(8, 0.85);
 PROPS.push({ kind: 'deck', shape: 'box', size: [DECK.hx, 0.5, DECK.hz], pos: [0, -0.5, 0] });
-PROPS.push({ kind: 'plank', shape: 'box', size: [slopeLen / 2, 0.15, 6], pos: [DECK.hx + 3.95, -0.58, 0], pitch: -Math.atan2(0.85, 8) });
+PROPS.push({ kind: 'plank', shape: 'box', size: [slopeLen / 2, 0.15, CLEAR - 0.5], pos: [DECK.hx + 3.95, -0.58, 0], pitch: -Math.atan2(0.85, 8) });
 
 const box = (kind: Prop['kind'], x: number, z: number, size: V3, lift = 0, o: Partial<Prop> = {}) =>
   PROPS.push({ kind, shape: 'box', size, pos: [x, groundAt(x, z) + size[1] + lift, z], ...o });
 
 // A hump on the far straight that slow cars roll over and fast ones fly off, a crate tower to plough through, a stone stairway, skittles and a big ball.
 {
-  const top = 0.15, [from, to] = [1, 6], long = 15, plank = (z0: number, y0: number, z1: number, y1: number) =>
-    PROPS.push({ kind: 'plank', shape: 'box', size: [Math.hypot(z1 - z0, y1 - y0) / 2, 0.2, 6], pos: [-95, (y0 + y1) / 2 - 0.2, (z0 + z1) / 2], yaw: -Math.PI / 2, pitch: Math.atan2(y1 - y0, z1 - z0) });
-  plank(from - long, groundAt(-95, from - long) + 0.05, from, top); plank(from, top, to, top); plank(to, top, to + long, groundAt(-95, to + long) + 0.05);
+  const { x, from, to, long, top, half } = HUMP, plank = (z0: number, y0: number, z1: number, y1: number) =>
+    PROPS.push({ kind: 'plank', shape: 'box', size: [Math.hypot(z1 - z0, y1 - y0) / 2, 0.2, half], pos: [x, (y0 + y1) / 2 - 0.2, (z0 + z1) / 2], yaw: -Math.PI / 2, pitch: Math.atan2(y1 - y0, z1 - z0) });
+  plank(from - long, groundAt(x, from - long) + 0.05, from, top); plank(from, top, to, top); plank(to, top, to + long, groundAt(x, to + long) + 0.05);
 }
 for (let row = 0; row < 4; row++) for (let i = 0; i < 4 - row; i++) box('crate', 70, 34 + (i - (3 - row) / 2) * 2.1, [1, 1, 1], row * 2, { mass: 2.4 });
 for (let s = 0; s < 5; s++) box('stone', 38 + s * 2.4, -34, [1.2 + (s === 4 ? 2 : 0), 1.5, 4], -2.45 + s * 0.55);
@@ -111,7 +145,7 @@ for (let r = 0; r < 4; r++) for (let i = 0; i <= r; i++) {
 }
 PROPS.push({ kind: 'ball', shape: 'ball', size: [2, 0, 0], pos: [-34, groundAt(-34, 22) + 2, 22], mass: 4 });
 // Goal posts for the ball
-for (const s of [-1, 1]) PROPS.push({ kind: 'post', shape: 'cyl', size: [0.25, 2.6, 0], pos: [-26, groundAt(-26, -18 + s * 5) + 2.4, -18 + s * 5] });
+for (const s of [-1, 1]) PROPS.push({ kind: 'post', shape: 'cyl', size: [0.25, 2.6, 0], pos: [-26, groundAt(-26, -18 + s * 5) + 2.4, -18 + s * 5], gives: ['post', (s + 1) / 2] });
 export const GOAL = { x: -26, z: -18, half: 5 };
 
 const R = rng(7);
@@ -129,6 +163,8 @@ for (let tries = 0; TREES.length < 210 && tries < 4000; tries++) {
 const TOWER = 9.5;
 for (const p of PROPS) if (p.kind === 'crate') { const x = p.pos[0]; p.pos[0] += TOWER; p.pos[1] += groundAt(p.pos[0], p.pos[2]) - groundAt(x, p.pos[2]); }
 for (let k = TREES.length - 1; k >= 0; k--) if (Math.hypot(TREES[k].x - 70 - TOWER, TREES[k].z - 34) < 8) TREES.splice(k, 1);
+
+for (let k = TREES.length - 1; k >= 0; k--) if (exitAt(TREES[k].x, TREES[k].z).d < CLEAR + 7) TREES.splice(k, 1);
 
 /** Lost golden cogs. `up` is height over the ground. */
 export const COGS: { pos: V3; hint: string }[] = ([
@@ -154,14 +190,15 @@ export const HALL = { hx: 4.2, hz: 7.2, roof: 4.6 };
  *  but it stands too tall for the gates, while anything on wheels drives straight through. With enough balloons it can come in over the top. */
 export const MILL = { r: 2.6, h: 8, yard: 9, front: 6.6, back: 7.5, hedge: 0.9, gate: 6, lintel: 5.7, yaw: -Math.atan2(16, 42) };
 /** Hedges round the yard: middle and half sizes, along the way in and across it. */
-export const HEDGES = [-1, 1].flatMap(s => { const { yard, front, back, gate, r } = MILL; return [[s * yard / 2, -front, yard / 2 + 0.5, 0.5], [s * (yard + r - 0.4) / 2, back, (yard - r + 0.4) / 2 + 0.5, 0.5], ...[-front, back].map(e => [s * yard, (e + Math.sign(e) * gate) / 2, 0.5, (Math.abs(e) - gate) / 2])]; }) as [number, number, number, number][];
+export const HEDGES = [-1, 1].flatMap(s => { const { yard, front, back, gate, r } = MILL; return [[s * yard / 2, -front, yard / 2 + 0.5, 0.5], [s * (yard + r - 0.4) / 2, back, (yard - r + 0.4) / 2 + 0.5, 0.5], ...[-front, back].map(e => [s * yard, (e + Math.sign(e) * gate) / 2, 0.5, (Math.abs(e) - gate) / 2])]; }).flatMap(([u, w, hx, hz]) => { // in pieces no longer than a small car, so that only what is hit gives way
+  const long = Math.max(hx, hz), n = Math.ceil(long / 1.5); return Array.from({ length: n }, (_, i) => { const t = ((i + 0.5) / n) * 2 - 1; return hx > hz ? [u + t * hx, w, hx / n, hz] : [u, w + t * hz, hx, hz / n]; }); }) as [number, number, number, number][];
 /** From the yard's own directions to the meadow's: the gates line up with the way the stone comes. */
 export const inYard = (u: number, w: number): [number, number] => { const [x, , z] = JOBS.find(j => j.look === 'millstone')!.to, c = Math.cos(MILL.yaw), s = Math.sin(MILL.yaw); return [x + c * u + s * w, z - s * u + c * w]; };
 export const JOBS: Job[] = ([
   { id: 'picnic', name: 'A picnic by the lane', item: 'picnic basket', where: 'the picnic blanket', tip: 'Any small car with a magnet will do', thanks: 'Just in time for sandwiches',
     look: 'basket', size: [0.8, 0.6, 0.65], mass: 1.5, at: [38, 13], to: [82, 10], r: 3.5, stand: 0, color: 0 },
   { id: 'birdhouse', name: 'A home up high', item: 'bird house', where: 'the tall stump', tip: 'It goes on top, so bring a crane', thanks: 'The sparrows are moving in already',
-    look: 'birdhouse', size: [0.7, 0.8, 0.7], mass: 1.5, at: [56, -22], to: [80, -9], r: 1.9, stand: 4.5, color: 3 },
+    look: 'birdhouse', size: [0.7, 0.8, 0.7], mass: 1.5, at: [56, -22], to: [80, -15], r: 1.9, stand: 4.5, color: 3 },
   { id: 'bench', name: 'A seat with a view', item: 'garden bench', where: 'the knoll by the pond', tip: 'Heavy. The Steam Tractor can back up to it', thanks: 'The whole pond to look at',
     look: 'bench', size: [0.8, 0.75, 1.5], mass: 5, at: [-34, -6], to: [-30, 47], r: 3.5, stand: 0, color: 2 },
   { id: 'lantern', name: 'A light for the pond', item: 'big lantern', where: 'the top of the lighthouse', tip: 'Best brought by air', thanks: 'Look at it after dusk',
@@ -171,9 +208,9 @@ export const JOBS: Job[] = ([
   { id: 'market', name: 'Apples for the market', item: 'apple box', where: 'the middle of the market hall', tip: 'The roof is low, so come in from the side', thanks: 'The market is open, and everybody came',
     look: 'apples', size: [0.75, 0.55, 0.75], mass: 2, at: [-44, 8], to: [-76, 8], r: 1.8, stand: 0, roof: HALL.roof, color: 6 },
   { id: 'seeds', name: 'Flowers for the hollow', item: 'tray of seedlings', where: 'the bare patch in the hollow', tip: 'Light, but a long run. A second motor and two 16-tooth gears go faster', thanks: 'Look at them grow',
-    look: 'seeds', size: [0.8, 0.45, 0.6], mass: 1, at: [98, 0], to: [52, -57], r: 3.5, stand: 0, color: 7 },
+    look: 'seeds', size: [0.8, 0.45, 0.6], mass: 1, at: [98, -13], to: [52, -57], r: 3.5, stand: 0, color: 7 },
 ] as (Omit<Job, 'from' | 'to' | 'duck' | 'prop'> & { at: [number, number]; to: [number, number] })[]).map(({ at, to, ...j }) => {
-  const l = Math.hypot(to[0] - at[0], to[1] - at[1]), out = j.roof ? HALL.hz + 2 : j.stand ? 5 : j.r + 1.5, x = to[0] + ((to[1] - at[1]) / l) * out, z = to[1] - ((to[0] - at[0]) / l) * out; // to one side, out of the way
+  const l = Math.hypot(to[0] - at[0], to[1] - at[1]), out = j.roof ? HALL.hz + 2 : j.stand ? 5 : j.r + 1.5, beside = (s: number): [number, number] => [to[0] + ((to[1] - at[1]) / l) * out * s, to[1] - ((to[0] - at[0]) / l) * out * s], [x, z] = beside(exitAt(...beside(1)).d < CLEAR ? -1 : 1); // to one side, out of the way and off the track
   let floor = groundAt(...to) + j.stand; // the hall's floor clears the highest grass under it
   if (j.roof) for (let u = -HALL.hx; u <= HALL.hx; u += 0.6) for (let w = -HALL.hz; w <= HALL.hz; w += 0.6) floor = Math.max(floor, groundAt(to[0] + u, to[1] + w) + 0.06);
   return { ...j, from: [at[0], groundAt(...at), at[1]] as V3, to: [to[0], floor, to[1]] as V3, duck: [x, groundAt(x, z), z] as V3, prop: 0 };
@@ -186,9 +223,9 @@ for (const [i, j] of JOBS.entries()) {
     for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; site([0.12, 0.35, 1.4], [j.to[0] + Math.cos(a) * 3.38, j.to[1] + 0.35, j.to[2] - Math.sin(a) * 3.38], { shape: 'box', yaw: a }); }
   }
   if (j.look === 'millstone') {
-    const M = MILL, on = (u: number, w: number, size: V3, up = 0) => { const [x, z] = inYard(u, w); site(size, [x, groundAt(x, z) + up + size[1] - 0.3, z], { shape: 'box', yaw: M.yaw }); };
+    const M = MILL, on = (u: number, w: number, size: V3, up = 0, o: Partial<Prop> = {}) => { const [x, z] = inYard(u, w); site(size, [x, groundAt(x, z) + up + size[1] - 0.3, z], { shape: 'box', yaw: M.yaw, ...o }); };
     const [x, z] = inYard(0, M.back); site([M.r, M.h / 2 + 0.5, 0], [x, groundAt(x, z) + M.h / 2 - 0.5, z]);
-    for (const [u, w, hx, hz] of HEDGES) on(u, w, [hx, M.hedge + 0.15, hz]);
+    HEDGES.forEach(([u, w, hx, hz], i) => on(u, w, [hx, M.hedge + 0.15, hz], 0, { gives: ['hedge', i] }));
     for (const s of [-1, 1]) { on(s * M.yard, 0, [0.3, 0.45, M.gate + 0.3], M.lintel + 0.3); for (const t of [-1, 1]) on(s * M.yard, t * M.gate, [0.3, M.lintel / 2 + 0.3, 0.3]); }
   }
   if (j.roof) {
@@ -204,7 +241,7 @@ for (const [i, j] of JOBS.entries()) {
 /** How far off the straight way between two points. */
 const aside = (x: number, z: number, a: V3, b: V3) => { const u = b[0] - a[0], w = b[2] - a[2], t = Math.max(0, Math.min(1, ((x - a[0]) * u + (z - a[2]) * w) / (u * u + w * w))); return Math.hypot(a[0] + u * t - x, a[2] + w * t - z); };
 // Nothing to run into on the straight way between the two ends of an errand, or on the bend.
-for (let k = LANTERNS.length - 1; k >= 0; k--) { const [x, , z] = LANTERNS[k]; if (linkAt(x, z) < 8 || JOBS.some(j => aside(x, z, j.from, j.to) < 7)) LANTERNS.splice(k, 1); }
+for (let k = LANTERNS.length - 1; k >= 0; k--) { const [x, , z] = LANTERNS[k]; if (linkAt(x, z) < 8 || exitAt(x, z).d < CLEAR + 3 || JOBS.some(j => aside(x, z, j.from, j.to) < 7)) LANTERNS.splice(k, 1); }
 // The long run with the seedlings is for driving flat out, so two lone trees make way.
 for (const j of JOBS) if (j.look === 'seeds') for (let k = TREES.length - 1; k >= 0; k--) if (aside(TREES[k].x, TREES[k].z, j.from, j.to) < 10) TREES.splice(k, 1);
 /** Height of whatever a machine would stand on: the bench deck or the grass. */

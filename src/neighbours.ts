@@ -49,7 +49,7 @@ export class Neighbours {
         mesh(post(1.8, 0.08, [0, -0.03, 0], 1.8, 24), std('#d9b27c'), o); mesh(new THREE.TorusGeometry(1.45, 0.09, 6, 36).rotateX(Math.PI / 2), mat, o); add(o);
       }
       const c = add(this.goods(j)); this.cargo.push(c);
-      welcome(j.color, 2.1, j.duck, j.to, j.look === 'bench' ? { seat: { job: j, at: [0.1, 0.02, -0.55] } } : {});
+      welcome(j.color, 1.3, j.duck, j.to, j.look === 'bench' ? { seat: { job: j, at: [0.1, 0.02, -0.55] } } : {});
     }
     this.marks = new Marks(this.group, sails);
     // Company, once there is something to come for.

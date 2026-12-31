@@ -37,7 +37,7 @@ export class Marks {
   /** A parasol, and a plate for everybody. */
   private picnic(add: (id: string, tick: Mark['tick']) => THREE.Group, [x, , z]: V3) {
     const shade = new THREE.Group(), g = add('picnic', (n, k) => { shade.scale.setScalar(Math.max(0.01, pop(k * 1.4))); shade.rotation.z = 0.1 + Math.sin(n.time * 0.9) * 0.015; });
-    shade.position.set(x + 2.6, groundAt(x + 2.6, z - 3.2), z - 3.2); g.add(shade);
+    shade.position.set(x + 2.6, groundAt(x + 2.6, z + 3.2), z + 3.2); g.add(shade); // on the side away from the track
     mesh(post(0.09, 5, [0, 2.5, 0]), std(CREAM), shade); mesh(orb(0.18, [0, 5.1, 0]), std(YELLOW), shade);
     for (const odd of [0, 1]) mesh(join(...[0, 1, 2, 3].map(i => new THREE.ConeGeometry(2.5, 0.95, 5, 1, false, ((i * 2 + odd) * Math.PI) / 4, Math.PI / 4).translate(0, 4.6, 0))), std(odd ? CREAM : '#d9483b', { side: THREE.DoubleSide }), shade);
     const plates: THREE.BufferGeometry[] = [], bread: THREE.BufferGeometry[] = [], jam: THREE.BufferGeometry[] = [];
@@ -123,7 +123,7 @@ export class Marks {
     spots.forEach((_, i) => heads.setColorAt(i, C.set(['#f6c3cf', '#fff6e0', '#e4574a', '#b79adb', '#f2b632', '#f08fa8'][i % 6]))); for (const m of [heads, stems, hearts]) m.frustumCulled = false;
     const flies: { o: THREE.Group; wings: THREE.Object3D[] }[] = [], half = new THREE.CircleGeometry(0.34, 14).scale(0.8, 1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.32);
     const g = add('seeds', (n, k) => {
-      if (shown !== k) { shown = k; spots.forEach((p, i) => { const s = Math.max(0.001, p.s * pop((k * 1.6 - p.late) / 1)); M.compose(P.set(p.u, p.y, p.w), Q.setFromAxisAngle(S.set(0, 1, 0), p.turn), S.set(s, s, s)); for (const m of [heads, stems, hearts]) m.setMatrixAt(i, M); }); for (const m of [heads, stems, hearts]) m.instanceMatrix.needsUpdate = true; }
+      if (shown !== k) { shown = k; spots.forEach((p, i) => { const s = Math.max(0.001, 0.65 * p.s * pop((k * 1.6 - p.late) / 1)); M.compose(P.set(p.u, p.y, p.w), Q.setFromAxisAngle(S.set(0, 1, 0), p.turn), S.set(s, s, s)); for (const m of [heads, stems, hearts]) m.setMatrixAt(i, M); }); for (const m of [heads, stems, hearts]) m.instanceMatrix.needsUpdate = true; }
       flies.forEach(({ o, wings }, i) => { const t = n.time * 0.42 + i * 1.9, r = 3.6 + Math.sin(t * 1.7 + i) * 2.4, u = x + Math.cos(t) * r, w = z + Math.sin(t * 1.2 + i) * r; o.scale.setScalar(Math.max(0.01, k)); o.position.set(u, groundAt(u, w) + 1.9 + Math.sin(n.time * 1.9 + i * 2) * 0.45 + Math.abs(Math.sin(n.time * 4 + i)) * 0.15, w); o.rotation.y = -t * 1.3 + i; const f = 0.35 + Math.abs(Math.sin(n.time * 8 + i)) * 0.95; wings[0].rotation.x = -f; wings[1].rotation.x = Math.PI + f; });
     });
     g.add(heads, stems, hearts);

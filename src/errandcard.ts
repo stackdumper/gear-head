@@ -8,17 +8,17 @@ export const nameOf = (prop: number) => { const p = PROPS[prop]; return p.job !=
 
 /** The errand slip in the corner, and the line that says what C would do right now. */
 export class ErrandCard {
-  private title = h('h2', {}); private count = h('div', { className: 'lab' }); private text = h('p', {}); private tip = h('small', {});
-  private needle = h('i', {}); private dist = h('b', {}); private way = h('div', { className: 'way' }, this.needle, this.dist);
+  private title = h('h2', { className: 'mb-2' }); private count = h('div', { className: 'lab text-muted' }); private text = h('p', { className: 'font-semibold' }); private tip = h('small', { className: 'block text-sm' });
+  private needle = h('i', { className: 'needle mx-4 h-24 w-22' }); private dist = h('b', { className: 'tabular-nums' }); private way = h('div', { className: 'my-4 flex items-center gap-9 text-2xl' }, this.needle, this.dist);
   private back: HTMLButtonElement; private skip: HTMLButtonElement; private keys: HTMLElement;
   private idea: () => { name: string; text: string } | null;
-  private card: HTMLElement; private prompt = h('div', { className: 'sheet prompt', hidden: true });
+  private card: HTMLElement; private prompt = h('div', { className: 'sheet pointer-events-none bottom-128 left-1/2 -translate-x-1/2 bg-yellow px-16 py-7 text-xl font-bold whitespace-nowrap [&.calm]:bg-page', hidden: true });
   constructor(root: HTMLElement, on: { next(): void; back(): void; idea(): { name: string; text: string } | null }) {
     this.idea = on.idea;
-    const button = (key: string, label: string, onclick: () => void) => h('button', { className: 'btn', onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); onclick(); } }, h('kbd', {}, key), ` ${label}`);
+    const button = (key: string, label: string, onclick: () => void) => h('button', { className: 'btn text-sm', onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); onclick(); } }, h('kbd', {}, key), ` ${label}`);
     this.skip = button('J', 'Next errand', on.next); this.back = button('B', 'Start again', on.back); this.back.title = 'Puts the cargo back where you found it';
-    this.keys = h('div', { className: 'row' }, this.back, this.skip);
-    this.card = h('div', { className: 'sheet errand', hidden: true }, this.count, this.title, this.text, this.way, this.tip, this.keys);
+    this.keys = h('div', { className: 'row mt-7 not-has-[.btn:not([hidden])]:hidden' }, this.back, this.skip);
+    this.card = h('div', { className: 'sheet top-14 left-14 w-276 px-13 pt-9 pb-11', hidden: true }, this.count, this.title, this.text, this.way, this.tip, this.keys);
     root.append(this.card, this.prompt);
   }
   hide() { this.card.hidden = this.prompt.hidden = true; }

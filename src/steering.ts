@@ -1,5 +1,5 @@
 import type { V3 } from './math.ts';
-import { add, axisOf, cross, dot, signOf, sub } from './math.ts';
+import { add, axisOf, cross, dot, norm, signOf, sub } from './math.ts';
 import type { Machine } from './drivetrain.ts';
 import { cells, defOf } from './build.ts';
 import { Spd } from './solver.ts';
@@ -25,6 +25,10 @@ export function steeringSense(m: Machine, forward: V3): Map<number, Sense> {
     point(j.a, j.b, j.part.pos, unit(i), j.kind === 'slide' && main ? 0.05 : 1);
     // Free joints are given a trace of friction, so that nothing moves unless it has to.
     twist(j.a, j.b, unit(i), !main || j.kind === 'slide' || j.kind === 'servo' ? 1 : j.kind === 'turn' ? 0.03 : 0.003, main && j.kind === 'servo' ? j.part.uid : -1);
+  }
+  for (const l of m.links) {
+    point(l.a, l.b, l.part.pos, norm(l.part.to!), 1); if (!l.pin) continue;
+    point(l.a, l.b, add(l.part.pos, l.part.to!), l.pin, 1); for (let i = 0; i < 3; i++) if (!l.pin[i]) twist(l.a, l.b, unit(i), 1);
   }
   for (const s of m.shocks) point(s.a, s.b, s.part.pos, s.part.to!, 0.01);
   const A = new Float64Array(size * size);

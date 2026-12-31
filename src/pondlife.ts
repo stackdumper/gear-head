@@ -12,8 +12,8 @@ export class PondLife {
   private family: THREE.Object3D[] = []; private wakes: THREE.Mesh[] = []; private at = 0; private speed = 0.09; private way = 1;
   constructor(scene: THREE.Scene) {
     GAP.forEach((_, i) => {
-      const o = makeView(spec('seat', [0, 0, 0], 0, { color: i ? 1 : 3 })).duck!; o.removeFromParent(); o.scale.setScalar(i ? 1.15 : 2); o.traverse(m => { m.castShadow = m.receiveShadow = true; }); scene.add(o); this.family.push(o);
-      const w = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#eaf6f4', transparent: true, opacity: 0.35, depthWrite: false })); w.scale.setScalar(i ? 0.85 : 1.4); scene.add(w); this.wakes.push(w);
+      const o = makeView(spec('seat', [0, 0, 0], 0, { color: i ? 1 : 3 })).duck!; o.removeFromParent(); o.scale.setScalar(i ? 0.62 : 1.1); o.traverse(m => { m.castShadow = m.receiveShadow = true; }); scene.add(o); this.family.push(o);
+      const w = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#eaf6f4', transparent: true, opacity: 0.35, depthWrite: false })); w.scale.setScalar(i ? 0.5 : 0.85); scene.add(w); this.wakes.push(w);
     });
     // Lily pads near the bank, where the water is still.
     const R = rng(23), pads: THREE.BufferGeometry[] = [], blooms: THREE.BufferGeometry[] = [];
@@ -32,9 +32,9 @@ export class PondLife {
     this.speed += ((near ? 0.45 : 0.09) * this.way - this.speed) * Math.min(1, dt * 1.6); this.at += this.speed * dt;
     this.family.forEach((o, i) => {
       const a = this.at - GAP[i] * clamp(this.speed * 12, -1, 1), r = SWIM + Math.sin(time * 0.23) * 0.8 + Math.sin(time * 0.9 + i * 2) * 0.12, x = POND.x + Math.cos(a) * r, z = POND.z + Math.sin(a) * r, y = POND.level + Math.sin(time * 0.8) * 0.03;
-      o.position.set(x, y + Math.sin(time * 2.3 + i) * 0.03 - (i ? 0.12 : 0.2), z);
+      o.position.set(x, y + Math.sin(time * 2.3 + i) * 0.03 - (i ? 0.07 : 0.12), z);
       const face = Math.atan2(-Math.cos(a) * this.speed, -Math.sin(a) * this.speed); o.rotation.set(0, o.rotation.y + Math.atan2(Math.sin(face - o.rotation.y), Math.cos(face - o.rotation.y)) * Math.min(1, dt * 3), 0);
-      this.wakes[i].position.set(x, y + 0.03, z); const k = (time * 0.5 + i * 0.3) % 1; this.wakes[i].scale.setScalar((i ? 0.8 : 1.3) + k * 0.9); (this.wakes[i].material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - k);
+      this.wakes[i].position.set(x, y + 0.03, z); const k = (time * 0.5 + i * 0.3) % 1; this.wakes[i].scale.setScalar((i ? 0.45 : 0.8) + k * 0.6); (this.wakes[i].material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - k);
     });
   }
 }

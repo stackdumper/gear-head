@@ -4,9 +4,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from './sim.ts';
 import { propQuat } from './sim.ts';
 import { clamp, lerp, smooth } from './math.ts';
-import { Ground, air, growth, matte, slopeAt, turf } from './ground.ts';
+import { Ground, air, blades, growth, slopeAt, turf } from './ground.ts';
+import { LandView } from './landview.ts';
+import { GrowView } from './growview.ts';
+import { PlaceView } from './placeview.ts';
+import type { Place } from './places.ts';
+import { leafColor, leaves, treeShapes } from './trees.ts';
 import { pondWater } from './water.ts';
-import { CELLS, COGS, DECK, HALL, HEIGHTS, JOBS, LANTERNS, POND, PROPS, SIZE, STEP, TREES, groundAt, linkAt, rng, roadAt } from './world.ts';
+import { CELLS, CLEAR, COGS, DECK, HALL, HEIGHTS, JOBS, LANTERNS, POND, PROPS, SIZE, STEP, TREES, treeSize, exitAt, frame, groundAt, linkAt, rng, roadAt } from './world.ts';
 
 const C = (h: string) => new THREE.Color(h);
 const std = (color: string, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...o });
@@ -21,7 +26,7 @@ export function seeThrough<T extends THREE.Material>(m: T): T { m.onBeforeCompil
 export function thin(s: THREE.WebGLProgramParametersWithUniforms) {
   s.uniforms.sight = sight;
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float sight;').replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-      { float z = vViewPosition.z, cone = 6.5 * z / sight, open = smoothstep(cone * .65, cone, length(vViewPosition.xy));
+      { float z = vViewPosition.z, cone = 6.5 * z / sight, open = smoothstep(cone * .65, cone, length(vViewPosition.xy)) * smoothstep(3., 13., z);
         if (z < sight - 4. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) > max(open, .1)) discard; }`);
 }
 
@@ -36,9 +41,16 @@ export function skylight(): THREE.Scene {
 /** A round soft dot, for smoke, fireflies and the glow round a lantern. */
 export const soft = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!, f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, 'rgba(255,255,255,1)'); f.addColorStop(0.45, 'rgba(255,255,255,.55)'); f.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); };
 
-const AWAY = new THREE.Vector3(-42, 40, 37), AT = new THREE.Vector3(), M4 = new THREE.Matrix4();
+/** How soon the distance turns to haze: nothing is lost at 300 studs, a mountain at 2500 is blue, and by 5500 only the sky is left. */
+export const HAZE = 1 / 2900;
+/** Half as wide as the ground that gets sharp shadows. They fade out before its edge, so nothing pops. */
+const LIT = 56;
+THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace(/return mix\( 1\.0, shadow, shadowIntensity \);/, 'vec2 rim = abs(shadowCoord.xy - .5); return mix(1., shadow, shadowIntensity * smoothstep(.5, .4, max(rim.x, rim.y)));');
+const PUFFS = 34, SKY = 9600;
+const AWAY = new THREE.Vector3(-84, 80, 74), AT = new THREE.Vector3(), M4 = new THREE.Matrix4();
 export class Scenery {
   group = new THREE.Group();
+  /** What can be knocked over at home. */ lamps: THREE.Object3D[] = []; posts: THREE.Object3D[] = []; private stems: [THREE.InstancedMesh, number, THREE.Matrix4][] = []; private felled: number[] = [];
   sun = new THREE.DirectionalLight();
   hemi = new THREE.HemisphereLight();
   grid: THREE.LineSegments;
@@ -53,26 +65,27 @@ export class Scenery {
   ground: Ground; private wind = { value: 0 }; private day = { value: 1 }; reach = { value: 105 }; // how far grass is drawn
   private scene: THREE.Scene;
   /** The light has moved along since the last frame. */ slid = true; private last = new THREE.Vector3(); private lawn!: THREE.Group;
+  land: LandView; grow!: GrowView; places: PlaceView; /** has the player been there? */ been: (p: Place) => boolean = () => false; private near = true; private dome: THREE.Mesh;
   private water: THREE.Mesh; private right = new THREE.Vector3(); private upward = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     scene.add(this.group);
     const add = <T extends THREE.Object3D>(o: T, shadow = true) => { o.traverse(m => { m.castShadow = shadow; m.receiveShadow = true; }); this.group.add(o); return o; };
-    scene.fog = new THREE.Fog('#f0dcc0', 70, 270);
+    scene.fog = new THREE.FogExp2('#f0dcc0', HAZE);
 
     // light and sky
     const s = this.sun; s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -0.0004; s.shadow.normalBias = 0.04; s.shadow.radius = 1.6;
-    Object.assign(s.shadow.camera, { left: -34, right: 34, top: 34, bottom: -34, near: 1, far: 160 });
+    Object.assign(s.shadow.camera, { left: -LIT, right: LIT, top: LIT, bottom: -LIT, near: 1, far: 340 });
     scene.add(s, s.target, this.hemi);
     this.sky = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { top: { value: C('#fff') }, low: { value: C('#fff') }, sun: { value: C('#fff') }, dir: { value: new THREE.Vector3(-0.62, 0.36, 0.55).normalize() } },
-      vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.)).xyww; }', // always as far off as can be
       fragmentShader: `varying vec3 d; uniform vec3 top, low, sun, dir;
         void main(){ vec3 n = normalize(d); float h = clamp(n.y*1.7+.02,0.,1.); vec3 c = mix(low, top, pow(h,.55)); c = mix(c, low + sun * .12, pow(1. - clamp(abs(n.y) * 3., 0., 1.), 2.) * .5);
         float a = max(dot(n,dir),0.); c += sun*(pow(a,350.)*1.6 + pow(a,7.)*.26); gl_FragColor = vec4(c,1.); #include <tonemapping_fragment>\n#include <colorspace_fragment>\n }`.replace('; #include', ';\n#include'),
     });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 20), this.sky); dome.renderOrder = 9; dome.frustumCulled = false; this.group.add(dome); // last of what is solid, so only the sky you can see is worked out
+    const dome = this.dome = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 20), this.sky); dome.renderOrder = 9; dome.frustumCulled = false; this.group.add(dome); // last of what is solid, so only the sky you can see is worked out
 
     // ground
     const n = CELLS + 1, g = new THREE.PlaneGeometry(SIZE, SIZE, CELLS, CELLS).rotateX(-Math.PI / 2), pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
@@ -81,8 +94,8 @@ export class Scenery {
       pos.setY(i, h); turf(x, z, h, slopeAt(j, k), c).toArray(col, i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); this.ground = new Ground(g);
-    add(new THREE.Mesh(g, this.ground.land()), false);
-    this.water = pondWater(this.sky.uniforms as never, { value: (scene.fog as THREE.Fog).color }, this.wind, this.day); this.group.add(this.water);
+    this.land = new LandView(this.ground, this.sky.uniforms as never, this.wind, this.day); scene.add(this.land.mesh); this.places = new PlaceView(scene, soft());
+    this.water = pondWater(this.sky.uniforms as never, { value: (scene.fog as THREE.FogExp2).color }, this.wind, this.day); this.group.add(this.water);
 
     // deck, built from planks
     const tone = ['#b99569', '#ac865b', '#c4a478', '#a68056'].map(C), boards = Array.from({ length: 14 }, (_, i) => { const b = new RoundedBoxGeometry(DECK.hx * 2, 0.9, 1.985, 1, 0.045).translate(0, -0.45, -DECK.hz + 1 + i * 2), t = tone[(i * 7) % 4]; b.setAttribute('color', new THREE.BufferAttribute(new Float32Array(b.attributes.position.count * 3).map((_, k) => t.toArray()[k % 3]), 3)); return b; });
@@ -105,52 +118,45 @@ export class Scenery {
       if (d.kind === 'ball') { const b = new THREE.Mesh(new THREE.TorusGeometry(d.size[0], 0.12, 8, 40), tint.pin); o.add(b); }
       if (d.kind === 'pin') { const b = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), tint.pin); b.position.y = 1.5; const r = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.2, 18), tint.ball); r.position.y = 0.8; o.add(b, r); }
       o.position.set(...d.pos); o.quaternion.set(...propQuat(d)); add(o);
+      if (d.gives) { o.position.y -= d.size[1]; for (const m of o.children) m.position.y += d.size[1]; this.posts.push(o); return; }
       this.props.push({ mesh: o, i });
     });
 
     // trees: leaves and trunk in one, darker underneath as if they shade themselves, in lots so that what is behind you is left out
-    const part = (q: THREE.BufferGeometry, leafy: number, low: number, high: number) => { // flat-sided, with the light baked in from below to above
-      const f = q.index ? q.toNonIndexed() : q; f.deleteAttribute('uv'); f.computeVertexNormals(); const p = f.attributes.position, k = new Float32Array(p.count * 3), l = new Float32Array(p.count).fill(leafy), bark = C('#8a5f40');
-      for (let i = 0; i < p.count; i++) { const s = lerp(0.62, 1.12, smooth(low, high, p.getY(i))); if (leafy) k.fill(s, i * 3, i * 3 + 3); else bark.clone().multiplyScalar(s).toArray(k, i * 3); }
-      f.setAttribute('color', new THREE.BufferAttribute(k, 3)); f.setAttribute('leafy', new THREE.BufferAttribute(l, 1)); return f;
-    };
-    const blob = (r: number, x: number, y: number, z: number) => part(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z), 1, y - r * 1.1, y + r * 0.8), cone = (r: number, h: number, y: number) => part(new THREE.ConeGeometry(r, h, 9, 1).translate(0, y, 0), 1, y - h * 0.62, y + h * 0.35), trunk = () => part(new THREE.CylinderGeometry(0.26, 0.46, 4, 7).translate(0, 1.6, 0), 0, 3.4, 0.4);
-    const shapes = [[blob(2, 0, 5, 0), blob(1.4, 1.2, 4.2, 0.4), blob(1.3, -1, 4.3, -0.7), blob(1.1, 0.1, 6.3, 0.3), trunk()], [cone(2.05, 2.9, 3.4), cone(1.62, 2.6, 4.95), cone(1.12, 2.3, 6.5), trunk()]].map(q => mergeGeometries(q)!);
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), bark = matte({ vertexColors: true }, q => { thin(q); q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nattribute float leafy;').replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(color.rgb, vColor.rgb, leafy);'); }, 'tree');
+    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), shapes = treeShapes(), bark = leaves();
     const lots = new Map<string, typeof TREES>(); for (const t of TREES) { const k = `${t.kind}|${Math.floor(t.x / 70)}|${Math.floor(t.z / 70)}`; (lots.get(k) ?? lots.set(k, []).get(k)!).push(t); }
     for (const ts of lots.values()) {
-      const kind = ts[0].kind, L = new THREE.InstancedMesh(shapes[kind], bark, ts.length);
+      const kind = ts[0].kind, L = new THREE.InstancedMesh(shapes[kind][0], bark, ts.length);
       ts.forEach((t, i) => {
-        L.setMatrixAt(i, M.compose(new THREE.Vector3(t.x, t.y - 0.1, t.z), Q.setFromEuler(E.set(0, t.x * 3, 0)), new THREE.Vector3(t.s, t.s * (0.9 + (i % 5) * 0.06), t.s)));
-        const w = TREES.indexOf(t); L.setColorAt(i, C(kind ? ['#3f8a58', '#4a9455', '#378060'][w % 3] : ['#7fb043', '#98b83f', '#eaa23c', '#6aa548', '#e07f3c'][w % 5]).multiplyScalar(0.94 + (w % 4) * 0.05));
+        const k = treeSize(t); L.setMatrixAt(i, M.compose(new THREE.Vector3(t.x, t.y - 0.3, t.z), Q.setFromEuler(E.set(0, t.x * 3, 0)), new THREE.Vector3(k * 0.92, k * (0.95 + (i % 5) * 0.06), k * 0.92)));
+        this.stems[TREES.indexOf(t)] = [L, i, M.clone()]; L.setColorAt(i, leafColor(kind, ((TREES.indexOf(t) * 0.137) % 1), C('#fff')));
       });
       add(L);
     }
 
     // grass and flowers, clear of the lane, the water and wherever errands begin and end
-    const Rr = rng(11), clear = (x: number, z: number) => (Math.abs(x) < 17.6 && Math.abs(z) < 14.6) || (x > 16 && x < 27 && Math.abs(z) < 7) || Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5 && groundAt(x, z) < POND.level + 0.6 || roadAt(x, z).d < 4.7 || linkAt(x, z) < 4.7
+    const Rr = rng(11), clear = (x: number, z: number) => (Math.abs(x) < 17.6 && Math.abs(z) < 14.6) || (x > 16 && x < 27 && Math.abs(z) < CLEAR + 0.5) || Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5 && groundAt(x, z) < POND.level + 0.6 || roadAt(x, z).d < 4.7 || linkAt(x, z) < 4.7 || (e => e.d < e.half + 1.2)(exitAt(x, z))
       || JOBS.some(j => Math.hypot(x - j.to[0], z - j.to[2]) < j.r + 0.4 || (j.roof && Math.abs(x - j.to[0]) < HALL.hx + 0.4 && Math.abs(z - j.to[2]) < HALL.hz + 0.4) || Math.hypot(x - j.from[0], z - j.from[2]) < 2.6) ? 0 : 1;
-    this.lawn = growth(clear, groundAt, this.wind, this.reach); this.group.add(this.lawn);
+    const kit = blades(this.wind, this.reach); this.lawn = growth(clear, groundAt, kit); this.group.add(this.lawn); this.grow = new GrowView(kit, this.reach); scene.add(this.grow.group);
 
     // lanterns along the lane
     for (const at of LANTERNS) {
       const o = new THREE.Group(); o.position.set(...at);
-      const a = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 2.6, 8), std('#6b4c37')); a.position.y = 1.2;
-      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 1), this.lantern); b.position.y = 2.7;
-      const h = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.35, 8), std('#6b4c37')); h.position.y = 3.1; o.add(a, b, h); add(o);
+      const a = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.17, 6.2, 8), std('#4d4a46')); a.position.y = 3;
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 1), this.lantern); b.position.y = 6.45;
+      const h = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.4, 8), std('#4d4a46')); h.position.y = 6.95; o.add(a, b, h); add(o); this.lamps.push(o);
     }
 
     // clouds: one shape, turned and stretched, white where the sun is and cool in the folds
     const lump = mergeGeometries([[6.4, -11, 0, 0], [8.4, -2, 2.4, 2], [7, 7, 1, -1], [4.6, 14, -0.6, 1.5]].map(([r, x, y, z]) => new THREE.IcosahedronGeometry(r, 2).scale(1.2, 0.72, 1).translate(x, y, z)))!, lp = lump.attributes.position; for (let i = 0; i < lp.count; i++) if (lp.getY(i) < -1.4) lp.setY(i, -1.4 + (lp.getY(i) + 1.4) * 0.25);
-    this.fluff = new THREE.ShaderMaterial({ uniforms: { puff: { value: C('#fff') }, fold: { value: C('#fff') }, low: this.sky.uniforms.low, dir: this.sky.uniforms.dir }, vertexShader: 'varying vec3 n; varying float h; void main(){ n = normalize(mat3(instanceMatrix) * normal); h = position.y; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
-      fragmentShader: `varying vec3 n; varying float h; uniform vec3 puff, fold, low, dir; void main(){ vec3 v = normalize(n); float k = smoothstep(-.35, .75, dot(v, dir) * .7 + v.y * .45); vec3 c = mix(fold, puff, k); gl_FragColor = vec4(mix(c, low, .28 * (1. - smoothstep(-2., 5., h))), 1.);
+    this.fluff = new THREE.ShaderMaterial({ uniforms: { puff: { value: C('#fff') }, fold: { value: C('#fff') }, low: this.sky.uniforms.low, dir: this.sky.uniforms.dir }, vertexShader: 'varying vec3 n; varying float h, far; void main(){ n = normalize(mat3(instanceMatrix) * normal); h = position.y; vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); far = length(p.xyz); gl_Position = projectionMatrix * p; }',
+      fragmentShader: `varying vec3 n; varying float h, far; uniform vec3 puff, fold, low, dir; void main(){ vec3 v = normalize(n); float k = smoothstep(-.35, .75, dot(v, dir) * .7 + v.y * .45); vec3 c = mix(fold, puff, k); gl_FragColor = vec4(mix(mix(c, low, .28 * (1. - smoothstep(-2., 5., h))), low, smoothstep(1800., 5200., far)), 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` });
-    this.clouds = new THREE.InstancedMesh(lump, this.fluff, 18); this.clouds.frustumCulled = false; this.clouds.renderOrder = 8; this.group.add(this.clouds);
-    for (let i = 0; i < 18; i++) {
-      const a = i * 2.4 + Rr() * 0.6, r = 175 + Rr() * 75, k = 0.75 + Rr() * 0.6; // low enough to see from a car, clear of the hills
-      this.drift.push({ at: new THREE.Vector3(Math.cos(a) * r, 40 + Rr() * 34, Math.sin(a) * r), turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Rr() * 6), size: new THREE.Vector3(k, k * (0.85 + Rr() * 0.3), k) });
+    this.clouds = new THREE.InstancedMesh(lump, this.fluff, PUFFS); this.clouds.frustumCulled = false; this.clouds.renderOrder = 8; this.group.add(this.clouds);
+    for (let i = 0; i < PUFFS; i++) { // high over the highest peak, and as big as clouds are
+      const k = 11 + Rr() * 11; this.drift.push({ at: new THREE.Vector3((Rr() - 0.5) * SKY, 620 + Rr() * 420, (Rr() - 0.5) * SKY), turn: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Rr() * 6), size: new THREE.Vector3(k * 1.3, k * (0.7 + Rr() * 0.4), k) });
     }
 
     // golden cogs
@@ -161,34 +167,48 @@ export class Scenery {
 
     const dot = soft(), fp = new Float32Array(240 * 3).map((_, i) => (i % 3 === 1 ? 0.6 + Rr() * 3 : (Rr() - 0.5) * 80));
     this.flies = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(fp, 3)), new THREE.PointsMaterial({ color: '#ffe08a', size: 0.42, map: dot, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.halos = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(LANTERNS.flatMap(([x, y, z]) => [x, y + 2.7, z]), 3)), new THREE.PointsMaterial({ color: '#ffb35c', size: 6.5, map: dot, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    this.halos = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(LANTERNS.flatMap(([x, y, z]) => [x, y + 6.45, z]), 3)), new THREE.PointsMaterial({ color: '#ffb35c', size: 6.5, map: dot, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
     this.group.add(this.flies, this.halos);
     this.light(0);
   }
 
   /** Less for a slow computer to do, in ways that hardly show: shadows from a smaller picture, and grass only close by. */
-  trim() { const { shadow } = this.sun; if (shadow.mapSize.x <= 1024) return; shadow.mapSize.set(1024, 1024); shadow.map?.dispose(); shadow.map = null; this.reach.value = 62; }
+  trim() { const { shadow } = this.sun; if (shadow.mapSize.x <= 1024) return; shadow.mapSize.set(1024, 1024); shadow.map?.dispose(); shadow.map = null; this.reach.value = 62; this.grow.trim(); }
+  /** A tree of the meadow came down, or (with -1) all stand again. */
+  fellTree(i: number, down: boolean) { const set = (k: number, m: THREE.Matrix4) => { const [o, n] = this.stems[k]; o.setMatrixAt(n, m); o.instanceMatrix.needsUpdate = true; }; if (down) { set(i, M4.makeScale(0, 0, 0)); this.felled.push(i); } else { for (const k of this.felled) set(k, this.stems[k][2]); this.felled.length = 0; } }
+  /** A lantern that lies on the ground gives no light. */
+  lampOut(i: number, dark: boolean) { (this.lamps[i].children[1] as THREE.Mesh).material = dark ? this.dead : this.lantern; const p = this.halos.geometry.attributes.position; p.setY(i, dark ? -999 : LANTERNS[i][1] + 6.45); p.needsUpdate = true; this.ground.lamp(i, !dark); }
+  private dead = std('#8a857a');
+  /** Another world lies round the meadow now. */
+  renew() { this.land.renew(); this.grow.renew(); this.places.renew(); this.ready = false; }
+  private ready = false;
 
   private light(t: number) {
     const mix = (k: 'top' | 'low' | 'fog' | 'sun' | 'sky' | 'ground' | 'puff' | 'fold', o: THREE.Color) => o.copy(DAY[k]).lerp(DUSK[k], t);
     mix('top', this.sky.uniforms.top.value); mix('low', this.sky.uniforms.low.value); mix('sun', this.sky.uniforms.sun.value);
     this.scene.environmentIntensity = lerp(DAY.env, DUSK.env, t);
-    mix('fog', (this.scene.fog as THREE.Fog).color); mix('sun', this.sun.color); mix('sky', this.hemi.color); mix('ground', this.hemi.groundColor);
+    mix('fog', (this.scene.fog as THREE.FogExp2).color); mix('sun', this.sun.color); mix('sky', this.hemi.color); mix('ground', this.hemi.groundColor);
     mix('puff', this.fluff.uniforms.puff.value); mix('fold', this.fluff.uniforms.fold.value); this.day.value = lerp(DAY.day, DUSK.day, t); air.value.setRGB(0.42, 0.48, 0.58).multiplyScalar(this.scene.environmentIntensity / DAY.env); this.ground.pools.value = t * 1.15; this.sun.intensity = lerp(DAY.sunI, DUSK.sunI, t); this.hemi.intensity = lerp(DAY.hemi, DUSK.hemi, t);
     this.glow = lerp(DAY.glow, DUSK.glow, t); this.lantern.emissiveIntensity = this.glow;
     (this.flies.material as THREE.PointsMaterial).opacity = t * 0.95; (this.halos.material as THREE.PointsMaterial).opacity = t * 0.5; this.flies.visible = this.halos.visible = t > 0;
   }
 
-  update(dt: number, time: number, focus: THREE.Vector3, sim: Sim, far: number) {
-    sight.value = far;
+  /** The colours of the sky right now. */
+  get heaven() { const { top, low } = this.sky.uniforms; return { top, low } as Record<'top' | 'low', { value: THREE.Color }>; }
+  /** Is the meadow near enough to be worth drawing? */
+  get atHome() { return this.near; }
+  update(dt: number, time: number, focus: THREE.Vector3, sim: Sim, far: number, camera: THREE.Camera) {
+    sight.value = far; camera.updateMatrixWorld(); this.near = !frame.x && !frame.z && Math.hypot(focus.x, focus.z) < 2400; for (const o of this.group.children) if (o !== this.clouds && o !== this.dome) o.visible = this.near; if (!this.dusk) this.flies.visible = this.halos.visible = false;
+    this.land.update(focus, camera); this.grow.update(focus, !this.ready); this.places.update(focus.x + frame.x, focus.z + frame.z, time, this.dusk, this.been, !this.ready); this.ready = true;
     if (this.dusk !== this.duskGoal) { this.dusk += clamp(this.duskGoal - this.dusk, -dt * 0.6, dt * 0.6); this.light(smooth(0, 1, this.dusk)); }
     // The light moves in whole dots of its shadow picture. In between, every edge would crawl as you drive.
-    const { right, upward } = this, dot = 68 / this.sun.shadow.mapSize.x, t = this.sun.target.position.copy(focus); right.set(37, 0, 42).normalize(); upward.set(-42, 40, 37).normalize().cross(right).normalize();
+    const { right, upward } = this, dot = (2 * LIT) / this.sun.shadow.mapSize.x, t = this.sun.target.position.copy(focus); right.set(37, 0, 42).normalize(); upward.set(-42, 40, 37).normalize().cross(right).normalize();
     const { x, y, z } = AT.copy(this.last); for (const a of [right, upward]) { const d = t.dot(a); t.addScaledVector(a, Math.round(d / dot) * dot - d); }
     this.sun.position.copy(t).add(AWAY); this.slid = x !== t.x || y !== t.y || z !== t.z; this.last.copy(t);
-    for (const l of this.lawn.children as THREE.InstancedMesh[]) l.visible = l.boundingSphere!.center.distanceTo(focus) < l.boundingSphere!.radius + this.reach.value + far; this.wind.value = time;
+    for (const l of this.lawn.children as THREE.InstancedMesh[]) l.visible = this.near && l.boundingSphere!.center.distanceTo(focus) < l.boundingSphere!.radius + this.reach.value + far; this.wind.value = time;
     for (const { mesh, i } of this.props) { if (sim.props[i].body) { const { p, q } = sim.propPose(i); mesh.position.set(...p); mesh.quaternion.set(...q); } }
-    this.drift.forEach((c, i) => { c.at.x += dt * (0.8 + (i % 3) * 0.3); if (c.at.x > 250) c.at.x = -250; this.clouds.setMatrixAt(i, M4.compose(c.at, c.turn, c.size)); }); this.clouds.instanceMatrix.needsUpdate = true;
+    const wrap = (v: number, by: number) => v - Math.round((v - by) / SKY) * SKY, X = focus.x + frame.x, Z = focus.z + frame.z;
+    this.drift.forEach((c, i) => { c.at.x += dt * (5 + (i % 3) * 2); this.clouds.setMatrixAt(i, M4.compose(AT.set(wrap(c.at.x, X) - frame.x, c.at.y, wrap(c.at.z, Z) - frame.z), c.turn, c.size)); }); this.clouds.instanceMatrix.needsUpdate = true;
     this.cogs.forEach((c, i) => { c.rotation.y = time * 1.4 + i; c.position.y = COGS[i].pos[1] + Math.sin(time * 1.8 + i) * 0.15; });
     this.flies.position.set(focus.x + Math.sin(time * 0.3) * 2, groundAt(focus.x, focus.z) + Math.sin(time * 0.7) * 0.4, focus.z + Math.cos(time * 0.24) * 2);
     this.water.position.y = POND.level + Math.sin(time * 0.8) * 0.03;

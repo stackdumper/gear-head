@@ -1,5 +1,5 @@
 import type { V3 } from './math.ts';
-import { add, axisOf, cross, dot, mul, sub } from './math.ts';
+import { add, axisOf, cross, dot, mul, sub, mod } from './math.ts';
 import type { Build, PartSpec } from './build.ts';
 import { axisSign, defOf, dirOf, spec } from './build.ts';
 import type { Machine } from './drivetrain.ts';
@@ -62,10 +62,10 @@ export function proposeAcross(build: Build, tool: Tool, hit: Hit, along: (d: V3)
   if (t.kind === 'bevel' && h.kind === 'bevel') {
     // The new one stands on the side of the gear that was clicked, or on the far side if there is no room. R tries the rest.
     const spots = outs.flatMap(o => [side, -side].map(s => at(add(add(g!.pos, mul(o, h.r)), mul(unit(a), s * t.r)), o)));
-    const free = tool.turn ? -1 : spots.slice(0, 2).findIndex(s => !build.blocked(s)), part = spots[Math.max(free, tool.turn % spots.length)];
+    const free = tool.turn ? -1 : spots.slice(0, 2).findIndex(s => !build.blocked(s)), part = spots[Math.max(free, mod(tool.turn, spots.length))];
     return { part, why: build.blocked(part) };
   }
-  const o = outs[tool.turn % outs.length], d = t.r + h.r;
+  const o = outs[mod(tool.turn, outs.length)], d = t.r + h.r;
   if (t.kind === 'bevel' || h.kind === 'bevel') return { part: at(add(g!.pos, mul(o, Math.ceil(d))), unit(a)), why: BEVELS_ONLY };
   const part = at(add(g!.pos, mul(o, Math.ceil(d))), t.kind === h.kind ? unit(a) : cross(unit(a), o));
   if (t.kind === h.kind) return { part, why: ACROSS };

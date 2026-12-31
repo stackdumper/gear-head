@@ -74,7 +74,7 @@ test('broken chains are not loaded; machines from before chains still are', () =
   for (const [from, to] of [['5,0,0]]', ']]'], ['5,0,0]]', '4,0,0]]'], ['5,0,0]]', '0,0,0]]'], ['5,0,0]]', '5,0,1]]'], ['5,0,0]]', '5,0.5,0]]'], ['5,0,0]]', '"5",0,0]]'], ['5,0,0]]', 'null,0,0]]'], ['5,0,0]]', '1e9,0,0]]'], ['["sprocket8",5', '["bevel16",5']]) {
     const bad = ok.replace(from, to).replace(',]]', ']]'); assert.notEqual(bad, ok); assert.throws(() => b.load(bad), /Not a Gearhead machine/, bad); assert.equal(b.serialize(), ok);
   }
-  const old = '{"v":1,"name":"Old","parts":[["beam",0,0,0,0,5,2,"drive","auto"],["emotor",0,1,0,0,1,0,"a","cw"]]}'; b.load(old); assert.equal(b.serialize(), old);
+  const old = '{"v":1,"name":"Old","parts":[["beam",0,0,0,0,5,2,"drive","auto"],["emotor",0,1,0,0,1,0,"a","cw"]]}'; b.load(old); assert.equal(b.serialize(), old.replace('"cw"', '"cw",0'), 'and its engines say how fast they run');
 });
 
 /** A motor at one end of a bench and a bare axle at the other. */

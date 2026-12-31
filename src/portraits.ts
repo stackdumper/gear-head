@@ -3,6 +3,10 @@ import type { PartSpec } from './build.ts';
 import { Build } from './build.ts';
 import { chainEnds, isChain } from './chain.ts';
 import { fitChain, swell } from './chainview.ts';
+import { isTrack } from './track.ts';
+import { fitTrack } from './trackview.ts';
+import { couplings, fitCouplings } from './couplings.ts';
+import type { View } from './meshes.ts';
 import { alignTeeth, holeAxis, makeView } from './meshes.ts';
 
 const W = 432, H = 270;
@@ -30,14 +34,16 @@ function open() {
   const sun = new THREE.DirectionalLight('#fff4e0', 3); sun.position.set(4, 8, 6); scene.add(sun);
   cam.position.set(Math.cos(0.72) * 60, 27, Math.sin(0.72) * 60); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
   const take = (parts: PartSpec[]) => {
-    const b = new Build(), all = new THREE.Group(), chains: { dispose(): void }[] = []; b.place(parts);
+    const b = new Build(), views = new Map<number, View>(), all = new THREE.Group(), chains: { dispose(): void }[] = []; b.place(parts);
     const linked = b.parts.flatMap(p => { const e = isChain(p) && chainEnds(p, b.parts); return e ? [{ a: e[0], b: e[1] }] : []; }), phase = alignTeeth(b.parts, linked);
     for (const p of b.parts) {
       const ends = isChain(p) && chainEnds(p, b.parts);
       if (ends) { const c = fitChain(ends, phase.get(ends[0].uid)); chains.push(c); all.add(c.group); continue; }
+      if (isTrack(p)) { const t = fitTrack(p, b.parts); if (t) { chains.push(t); all.add(t.group); } continue; }
       const v = makeView(p, holeAxis(p, b.axle)); const on = linked.find(c => c.a === p || c.b === p), k = on ? swell(p, [on.a, on.b]) : 1; for (const s of v.spinners) { s.obj.rotation.x = phase.get(p.uid) ?? 0; s.obj.scale.set(1, k, k); }
-      all.add(v.group); if (v.head) all.add(v.head);
+      all.add(v.group); if (v.head) all.add(v.head); views.set(p.uid, v);
     }
+    fitCouplings(couplings(b.parts), u => views.get(u));
     // Fit what the camera sees, not the box around it: long machines stand at an angle.
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     all.updateMatrixWorld(true);

@@ -16,7 +16,7 @@ export class CourseView {
     ARCH.forEach((a, i) => { const z = LINE.half * (i ? 1 : -1), base = a[1] - LINE.y; for (let k = 0; k < 7; k++) add(new THREE.CylinderGeometry(0.26, 0.26, 0.92, 16), k % 2 ? white : red, 0, base + 0.2 + k * 0.92, z); });
     // A long beam with a chequered board hanging from it.
     const beam = add(new THREE.CapsuleGeometry(0.42, LINE.half * 2 + 0.4, 6, 16).rotateX(Math.PI / 2), seeThrough(std('#ffc22e')), 0, TOP + 0.7, 0); beam.castShadow = true;
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 20; c++) add(new THREE.BoxGeometry(0.12, 0.5, 0.6), (r + c) % 2 ? white : ink, 0, TOP - 0.05 - r * 0.5, (c - 9.5) * 0.6);
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 26; c++) add(new THREE.BoxGeometry(0.12, 0.5, 0.6), (r + c) % 2 ? white : ink, 0, TOP - 0.05 - r * 0.5, (c - 12.5) * 0.6);
     // The line itself follows the lie of the lane.
     for (let r = 0; r < 2; r++) for (let c = 0; c < 12; c++) {
       const u = (r - 0.5) * 0.7, w = (c - 5.5) * 0.7, x = LINE.x + LINE.dx * u - LINE.dz * w, z = LINE.z + LINE.dz * u + LINE.dx * w;

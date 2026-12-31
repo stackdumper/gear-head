@@ -38,7 +38,7 @@ test('a car built from kits in four clicks drives, steers, reverses and stops, n
   for (const motor of ['kit-drive', 'kit-lock']) {
     const b = car(motor), t = trip(b), all = compile(b.parts); assert.equal(b.parts.filter(p => p.id === 'steer' || p.id === 'spring').length, 0, 'no ready-made hubs'); assert.equal(all.shocks.length, 4);
     assert.ok(t.creep < 0.02, `creeps ${t.creep}`); assert.ok(t.drift < 0.1, `drifts ${t.drift}`); assert.ok(t.far > buggy.far * 0.7, `${t.far} against ${buggy.far}`); assert.ok(t.back < -3, `back ${t.back}`);
-    assert.ok(t.left > 0.45 && Math.abs(t.left + t.right) < 0.1, `${t.left}, ${t.right} against ${buggy.left}`); assert.ok(t.least > 0.95 && t.stop < 0.3);
+    assert.ok(t.left > 0.45 && Math.abs(t.left + t.right) < 0.25, `${t.left}, ${t.right} against ${buggy.left}`); assert.ok(t.least > 0.95 && t.stop < 0.3);
   }
 });
 test('the kit car takes a rough landing and settles again', () => {

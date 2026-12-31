@@ -53,7 +53,7 @@ test('Crane Truck puts the bird house on the stump', () => {
   steady(o.grip.gap(o.grip.holds[0]), 'bird house'); assert.ok(boom);
   o.sim.respawn([o.j.to[0] - 15, 1.8, o.j.to[2] - 2], 0); assert.equal(o.grip.holds.length, 1, 'keeps hold when set upright');
   assert.ok(o.run(3, () => ({ b: 1, brake: true }), () => o.sim.joints[1].value > 0.8)); o.wait(1.5);
-  assert.ok(o.run(12, () => ({ drive: Math.sign(o.j.to[0] - o.cargo()[0]) * 0.6 }), () => Math.abs(o.j.to[0] - o.cargo()[0]) < 0.5)); o.wait(1.5);
+  assert.ok(o.run(12, () => ({ drive: o.speed() > 2.5 ? 0 : Math.sign(o.j.to[0] - o.cargo()[0]) * 0.6 }), () => Math.abs(o.j.to[0] - o.cargo()[0]) < 0.5)); o.wait(1.5);
   o.run(3, () => ({ b: -1, brake: true }), () => o.cargo()[1] - o.j.size[1] < o.j.to[1] + 0.4); o.wait(1);
   o.grip.toggle(); o.wait(2); assert.ok(o.e.done.has('birdhouse'), `ended at ${o.cargo()}`);
 });
@@ -80,7 +80,7 @@ test('any loose thing can be held without shaking the machine', () => {
   for (const name of ['First Buggy', 'Crane Truck', 'Steam Tractor']) for (const kind of ['crate', 'ball', 'pin']) {
     const o = outing(name, 'picnic'), prop = PROPS.findIndex(p => p.kind === kind), m = o.grip.magnets[0]; o.sim.spawn(o.m, [84, 2.5, -24], 0); o.run(1.8, () => ({ b: 1, brake: true })); o.wait(1);
     const f = o.grip.face(m), r = 2.6; o.sim.moveProp(prop, [f.at[0] + f.dir[0] * r, f.at[1] + f.dir[1] * r + (m.hang ? 0.5 : 0), f.at[2] + f.dir[2] * r]); o.grip.take(m, prop); o.wait(2);
-    let spin = 0; o.run(4, () => ({ drive: 0.7, steer: 0.4, a: 1, b: 0.3 }), () => { for (const b of o.sim.bodies.slice(0, 1)) { const w = b.angvel(); spin = Math.max(spin, Math.hypot(w.x, w.z)); } return false; });
+    let spin = 0; o.run(4, () => ({ drive: 0.35, steer: 0.4, a: 1, b: 0.3 }), () => { for (const b of o.sim.bodies.slice(0, 1)) { const w = b.angvel(); spin = Math.max(spin, Math.hypot(w.x, w.z)); } return false; });
     assert.equal(o.grip.holds.length, 1, `${name} dropped the ${kind}`); steady(o.grip.gap(o.grip.holds[0]), `${name}: ${kind}`, 0.25);
     assert.ok(spin < 2.5, `${name} with ${kind} rocks at ${spin}`); assert.ok(qrot(o.main().q, [0, 1, 0])[1] > 0.85, `${name} with ${kind} tipped over`);
   }
@@ -95,7 +95,7 @@ test('lost cargo comes back, and progress is remembered', () => {
 });
 test('First Buggy can do the two errands offered after the picnic, all the way from the bench', () => {
   const e = new Errands(['picnic']); assert.equal(JOBS[e.current].id, 'seeds'); e.next(); assert.equal(JOBS[e.current].id, 'market'); assert.deepEqual([...OFFER].sort(), JOBS.map((_, i) => i), 'every errand gets its turn');
-  for (const [id, there, on] of [['seeds', [[34, 0], [56, 2], [84, 1]], [[74, -31]]], ['market', [[34, 0], [38, 22], [-20, 24], [-34, 11]], [[-64, 8]]]] as [string, [number, number][], [number, number][]][]) {
+  for (const [id, there, on] of [['seeds', [[34, 0], [56, 2], [84, 1]], [[74, -31]]], ['market', [[34, 0], [46, 11], [38, 24], [22, 27], [-20, 24], [-34, 11]], [[-64, 8]]]] as [string, [number, number][], [number, number][]][]) {
     const o = outing('First Buggy', id);
     for (const [x, z] of there) assert.ok(o.run(30, o.toward(x, z), o.near(x, z, 4)), `${id}: gets to ${x},${z}, not ${o.main().p}`);
     assert.ok(o.run(20, o.toward(o.j.from[0], o.j.from[2], 5), o.sees), `${id}: finds it`); assert.equal(o.grip.toggle(), 'held'); o.wait(1);

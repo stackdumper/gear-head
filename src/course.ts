@@ -4,7 +4,7 @@ import { LINK, ROAD, groundAt } from './world.ts';
 /** Where the lap line crosses the lane: a clear straight, out of the way of errands and take-offs. */
 export const START = 54;
 const N = ROAD.length;
-export const LINE = (() => { const [x, z] = ROAD[START], [u, w] = ROAD[START + 1], l = Math.hypot(u - x, w - z); return { x, z, dx: (u - x) / l, dz: (w - z) / l, y: groundAt(x, z), half: 8 }; })();
+export const LINE = (() => { const [x, z] = ROAD[START], [u, w] = ROAD[START + 1], l = Math.hypot(u - x, w - z); return { x, z, dx: (u - x) / l, dz: (w - z) / l, y: groundAt(x, z), half: 10 }; })();
 export const ARCH: V3[] = [-1, 1].map(s => { const x = LINE.x - LINE.dz * LINE.half * s, z = LINE.z + LINE.dx * LINE.half * s; return [x, groundAt(x, z), z]; });
 
 /** The way round, taking the bend instead of the ramp. */

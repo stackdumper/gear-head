@@ -22,13 +22,15 @@ export function windmill(j: Job, paint: THREE.Material, to: THREE.Object3D) {
   // hedges, clipped but still leafy, and the two gates
   const R = rng(31), leaf: THREE.BufferGeometry[] = [], posts: THREE.BufferGeometry[] = [], caps: THREE.BufferGeometry[] = [];
   const put = (g: THREE.BufferGeometry, u: number, w: number, up: number) => { const [a, b] = inYard(u, w); return g.rotateY(M.yaw).translate(a, groundAt(a, b) + up, b); };
+  const green = std('#5f9448', { flatShading: true }), row: THREE.Object3D[] = to.userData.hedges = [];
   for (const [u, w, hx, hz] of HEDGES) {
-    leaf.push(put(box(hx * 2, M.hedge * 2, hz * 2), u, w, M.hedge - 0.1).toNonIndexed());
+    leaf.length = 0; leaf.push(put(box(hx * 2, M.hedge * 2, hz * 2), u, w, M.hedge - 0.1).toNonIndexed());
     const n = Math.max(1, Math.round(Math.max(hx, hz) * 1.3)), long = hx > hz;
     for (let k = 0; k < n; k++) { const t = ((k + 0.5) / n) * 2 - 1; leaf.push(put(new THREE.IcosahedronGeometry(0.72 + R() * 0.14, 1).scale(1.1, 0.8, 1.1), u + (long ? t * (hx - 0.4) : 0), w + (long ? 0 : t * (hz - 0.3)), 1.5 + R() * 0.12)); }
+    const [a, b] = inYard(u, w), o = mesh(join(...leaf).translate(-a, -groundAt(a, b), -b).rotateY(-M.yaw), green, to); o.position.set(a, groundAt(a, b), b); o.rotation.y = M.yaw; row.push(o);
   }
   for (const s of [-1, 1]) { for (const t of [-1, 1]) { posts.push(put(box(0.6, M.lintel + 0.9, 0.6), s * M.yard, t * M.gate, (M.lintel + 0.9) / 2)); caps.push(put(box(0.8, 0.2, 0.8), s * M.yard, t * M.gate, M.lintel + 1)); } const [a, b] = inYard(s * M.yard, 0); posts.push(box(0.5, 0.85, M.gate * 2).rotateY(M.yaw).translate(a, groundAt(a, b) + M.lintel + 0.45, b)); }
-  mesh(join(...leaf), std('#5f9448', { flatShading: true }), to); mesh(join(...posts), wood, to); mesh(join(...caps), paint, to);
+  mesh(join(...posts), wood, to); mesh(join(...caps), paint, to);
   return hub;
 }
 

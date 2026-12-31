@@ -55,7 +55,8 @@ test('misfits are refused', () => {
   assert.ok(b.blocked(spec('beam', [2, 2, 0], z, { n: 2 })));
   assert.ok(b.blocked(spec('gear24', [2, 2, 0], z))); // inside the beam
   assert.equal(b.blocked(spec('gear24', [2, 2, 1], z)), null);
-  assert.ok(b.blocked(spec('beam', [2, -1, 0])));
+  assert.equal(b.blocked(spec('beam', [2, -1, 0])), null); // the machine makes room
+  assert.match(b.blocked(spec('beam', [2, -23, 0], face('x'), { n: 1 }))!, /over the top/);
 });
 test('mirroring reflects every part in every orientation', () => {
   for (const def of PART_LIST) for (const r of orientations(def)) {

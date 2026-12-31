@@ -52,7 +52,7 @@ test('a carried part keeps its orientation, settings and the stud it was picked 
   const b = new Build(), like = spec('beam', [0, 0, 0], face('z'), { n: 5, color: 3 }), tool = { id: 'beam', n: 5, color: 3, turn: 0 };
   const floor: Hit = { t: 1, point: [4, -0.5, 2], part: null, cell: [4, -1, 2], normal: [0, 1, 0], rim: false };
   const p = carry(b, tool, { like, cell: 2 }, floor); assert.equal(p.why, null); assert.deepEqual(dirOf(p.part), [0, 0, 1]); assert.deepEqual(p.part.pos, [4, 0, 0]); assert.equal(p.part.color, 3);
-  const up = carry(b, { ...tool, turn: 1 }, { like, cell: 2 }, floor); assert.equal(up.why, null, 'still fits when turned');
+  const up = carry(b, { ...tool, rot: face('y') }, { like, cell: 2 }, floor); assert.equal(up.why, null, 'still fits when turned'); assert.deepEqual(dirOf(up.part), [0, 1, 0]);
   const motor = carry(b, { id: 'emotor', n: 1, color: 0, turn: 0 }, { like: spec('emotor', [0, 0, 0], face('-x'), { channel: 'b', spin: 'cw' }), cell: 0 }, floor); assert.equal(motor.part.channel, 'b'); assert.equal(motor.part.spin, 'cw'); assert.deepEqual(dirOf(motor.part), [-1, 0, 0]);
 });
 test('a game controller: triggers drive, sticks have a dead zone, buttons fire once', () => {
@@ -61,15 +61,18 @@ test('a game controller: triggers drive, sticks have a dead zone, buttons fire o
   assert.ok(!readPad(pad([-1, 0, 0, 0], { 0: 1 }))!.pressed.has('magnet')); assert.equal(readPad(pad([-1, 0, 0, 0]))!.steer, 1);
 });
 test('the first buggy can drive a whole lap: under the arch, over the hump and round the bend', () => {
+  // Flat out it is too fast for the bends now, so this driver looks ahead and lifts off for them.
   const s = start('First Buggy'), lap = new Lap(), N = CIRCUIT.length; let time = 0;
+  const way = (i: number) => { const [a, b] = [CIRCUIT[i % N], CIRCUIT[(i + 3) % N]]; return Math.atan2(a[1] - b[1], b[0] - a[0]); }, turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
   for (let t = 0; t < 110 && !time; t += H) {
     const { p, q } = s.main(), f = qrot(q, [1, 0, 0]); let best = Infinity, k = 0;
     CIRCUIT.forEach(([x, z], i) => { const d = (x - p[0]) ** 2 + (z - p[2]) ** 2; if (d < best) { best = d; k = i; } });
-    const [x, z] = CIRCUIT[(k + 4) % N], off = Math.atan2(p[2] - z, x - p[0]) - Math.atan2(-f[2], f[0]);
-    s.sim.step({ ...idle(), drive: 1, steer: clamp(Math.atan2(Math.sin(off), Math.cos(off)) * 2.5, -1, 1) });
+    const ahead = 3 + Math.round(s.speed() * 0.15), [x, z] = CIRCUIT[(k + ahead) % N], off = turn(Math.atan2(p[2] - z, x - p[0]) - Math.atan2(-f[2], f[0]));
+    const bend = Math.max(...[0, 3, 6].map(i => Math.abs(turn(way(k + i + 3) - way(k + i))))), top = bend > 0.35 ? 9 : bend > 0.15 ? 14 : 30;
+    s.sim.step({ ...idle(), drive: clamp((top - s.speed()) * 0.5, -1, 1), steer: clamp(off * 2.5, -1, 1) });
     const e = lap.update(H, s.main().p[0], s.main().p[2]); assert.notEqual(e?.kind, 'left'); if (e?.kind === 'lap') time = e.time;
   }
-  assert.ok(time > 40 && time < 100, `lap took ${time}`);
+  assert.ok(time > 20 && time < 70, `lap took ${time}`);
 });
 test('undo keeps the name you gave, and swaps the name with the machine', () => {
   const b = new Build(); b.load(EXAMPLES[0].json()); b.remove([b.parts[0].uid]); b.name = 'My Car'; b.undo(); assert.equal(b.name, 'My Car'); b.redo(); assert.equal(b.name, 'My Car');

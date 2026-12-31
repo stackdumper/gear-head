@@ -20,7 +20,7 @@ export function give(load: number, peak: number, along: number, across: number, 
   return { pull: (Math.min(PULL_GIVE * pace, 1) + Math.max(0, across - 0.3) / mu) / l, side: (Math.min(SIDE_GIVE * pace, 1) + Math.max(0, along - 0.3) / mu) / l };
 }
 /** Brake force as a part of the load. Pulling the brake while steering locks the back wheels, which swings the tail round. */
-export const braking = (steers: boolean, steer: number, others: boolean) => (!others || !steer ? 0.85 : steers ? 0.45 : 1.6);
+export const braking = (steers: boolean, steer: number, others: boolean) => (!others || !steer ? 0.85 : steers ? 0.15 : 2.6);
 
 /** Sprung hubs and plain axles: bounces per second, damping, and how far the wheel can move. */
 export const HUB = { bounce: 1.4, damp: 0.36, reach: 0.85 }, PLAIN = { bounce: 3.6, damp: 0.7, reach: 0.45 };
