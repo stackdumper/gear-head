@@ -1,0 +1,2 @@
+minimumReleaseAgeExclude:
+  - '@fontsource/barlow-semi-condensed@6.0.2'
