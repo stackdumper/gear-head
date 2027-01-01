@@ -5,6 +5,7 @@ import { Build, cells, defOf, dirOf, mirrored, spec, standing } from '../src/bui
 import { compile } from '../src/drivetrain.ts';
 import { EXAMPLES, face } from '../src/examples.ts';
 import { setWorld } from '../src/land.ts';
+import { sideOf } from '../src/park.ts';
 import { PARTS, PART_LIST, sizesOf } from '../src/parts.ts';
 import type { Input } from '../src/sim.ts';
 import { H, Sim, idle } from '../src/sim.ts';
@@ -19,7 +20,10 @@ import { roomOf } from '../src/wheelroom.ts';
 import { groundAt } from '../src/world.ts';
 import { RAPIER } from './util.ts';
 import { car, road } from './boxcar.ts';
+import { openGround } from './where.ts';
 
+/** Out on a salt pan. */
+setWorld(1); const SALT = openGround(200, 'flats');
 const at = (id: string, x: number, y: number, z: number, dir: Parameters<typeof face>[0] = 'x', o: Partial<PartSpec> = {}) => spec(id, [x, y, z], face(dir), o), two = (p: PartSpec) => [p, mirrored(p)];
 const by = (list: PartSpec[]) => { const b = new Build(); for (const p of list) { const why = b.blocked(p); assert.equal(why, null, `${p.id} at ${p.pos}: ${why}`); b.place([p]); } return b; };
 const idOf = (size: string, tyre: string) => (tyre === 'all' ? size : `${size}-${tyre}`);
@@ -63,11 +67,11 @@ test('the card tells what a wheel is for', () => {
   assert.ok(inMud('wheelT', 40).sinks < inMud('wheelL', 40).sinks * 0.6); assert.ok(inMud('wheelL-steel', 20).sinks > inMud('wheelL', 20).sinks); assert.ok(inMud('wheelL-balloon', 20).sinks < inMud('wheelL', 20).sinks); assert.ok(inMud('wheelL-mud', 20).holds > 1.25); assert.ok(inMud('wheelL-road', 20).holds < 0.8);
 });
 test('on the salt steel rolls furthest, and balloons and paddles stop soonest', () => {
-  const far = (k: string) => { const t = out(trolley(idOf('wheelL', k), { load: 5, y: 1, out: 3 }), 5680, -5460), x = t.main().translation().x; t.shove(18); t.run(16); return t.main().translation().x - x; }, d = Object.fromEntries(KINDS.map(k => [k, far(k)])); assert.ok(d.steel > d.road && d.road > d.all && d.all > d.mud * 1.1 && d.all > d.balloon * 1.1, JSON.stringify(d));
+  const far = (k: string) => { const t = out(trolley(idOf('wheelL', k), { load: 5, y: 1, out: 3 }), ...SALT), x = t.main().translation().x; t.shove(18); t.run(16); return t.main().translation().x - x; }, d = Object.fromEntries(KINDS.map(k => [k, far(k)])); assert.ok(d.steel > d.road && d.road > d.all && d.all > d.mud * 1.1 && d.all > d.balloon * 1.1, JSON.stringify(d));
 });
 test('paddles pull away in mud and road tyres on the road', () => {
   const far = (k: string, x: number, z: number) => { const t = out(car(['v8'], ['autobox'], { wheel: idOf('wheelL', k) }), x, z), a = t.main().translation(); t.run(5, { drive: 1 }); const e = t.main().translation(); return Math.hypot(e.x - a.x, e.z - a.z); };
-  const mud = [far('road', 375, 280), far('all', 375, 280), far('mud', 375, 280)]; assert.ok(mud[2] > mud[1] * 1.4 && mud[1] > mud[0], `${mud}`); const hard = [far('mud', 5680, -5460), far('all', 5680, -5460), far('road', 5680, -5460)]; assert.ok(hard[2] > hard[1] && hard[1] > hard[0], `${hard}`);
+  const mud = [far('road', 375, sideOf() * 280), far('all', 375, sideOf() * 280), far('mud', 375, sideOf() * 280)]; assert.ok(mud[2] > mud[1] * 1.4 && mud[1] > mud[0], `${mud}`); const hard = [far('mud', ...SALT), far('all', ...SALT), far('road', ...SALT)]; assert.ok(hard[2] > hard[1] && hard[1] > hard[0], `${hard}`);
 });
 test('a broad wheel stands level by itself, and one that carries too much far out breaks off its axle', () => {
   const t = road(trolley('wheelX')); t.run(2); assert.ok(Math.abs(t.sim.pose(t.m.main).q[0]) < 0.01); assert.equal(t.broke.length, 0);
@@ -80,6 +84,6 @@ test('a track goes round big wheels as wide as they are', () => {
 test('the two showpieces go together by hand, keep their shape in a save, and drive without breaking', () => {
   for (const [name, fast] of [['Puddle Jumper', 25], ['Quarry Hauler', 12]] as const) {
     const e = EXAMPLES.find(q => q.name === name)!; by(e.parts); const b = new Build(); b.load(e.json()); assert.equal(b.parts.length, e.parts.length); const m = compile(b.parts); assert.equal(m.notes.length, 0, JSON.stringify(m.notes)); for (const p of b.parts) if (defOf(p).wheel) assert.equal(roomOf(m, p).turn, 0.6);
-    const t = out(b, 5680, -5460), s = new Strain(t.sim, b.parts); toughen(s, 'sturdy'); const broke: string[] = [], check = () => { const x = s.after(); if (x) broke.push(x.what); }; t.run(12, { drive: 1 }, check); assert.ok(t.speed() > fast, `${name} ${t.speed()}`); t.run(3, { drive: 1, steer: 1 }, check); t.run(5, { brake: true }, check); assert.ok(t.speed() < 1); assert.deepEqual(broke, [], name);
+    const t = out(b, ...SALT), s = new Strain(t.sim, b.parts); toughen(s, 'sturdy'); const broke: string[] = [], check = () => { const x = s.after(); if (x) broke.push(x.what); }; t.run(12, { drive: 1 }, check); assert.ok(t.speed() > fast, `${name} ${t.speed()}`); t.run(3, { drive: 1, steer: 1 }, check); t.run(5, { brake: true }, check); assert.ok(t.speed() < 1); assert.deepEqual(broke, [], name);
   }
 });

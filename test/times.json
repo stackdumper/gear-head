@@ -1,0 +1,662 @@
+{
+ "files": {
+  "aim.test.ts": 13.7,
+  "angled.test.ts": 3.8,
+  "bench.test.ts": 10.2,
+  "benchview.test.ts": 1.6,
+  "body.test.ts": 2.4,
+  "boom.test.ts": 6,
+  "breaks.test.ts": 10.9,
+  "chain.test.ts": 1.9,
+  "chart.test.ts": 6.3,
+  "cheap.test.ts": 2.9,
+  "copter.test.ts": 11,
+  "couplings.test.ts": 1.6,
+  "drivetrain.test.ts": 1.3,
+  "driving.test.ts": 11.2,
+  "effects.test.ts": 8.7,
+  "electric.test.ts": 9.8,
+  "engines.test.ts": 2.4,
+  "errands.test.ts": 34.2,
+  "extras.test.ts": 9.8,
+  "fixedlinks.test.ts": 3.2,
+  "flight.test.ts": 18.2,
+  "freewheel.test.ts": 10.3,
+  "full.test.ts": 22.3,
+  "gearbox.test.ts": 42.4,
+  "gears.test.ts": 0.3,
+  "guns.test.ts": 4.5,
+  "heights.test.ts": 11.7,
+  "inbox.test.ts": 10.4,
+  "join.test.ts": 0.1,
+  "joints.test.ts": 10.8,
+  "keys.test.ts": 0,
+  "kits.test.ts": 10.4,
+  "land.test.ts": 16.9,
+  "length.test.ts": 0.9,
+  "links.test.ts": 7,
+  "lockdiff.test.ts": 5.3,
+  "mechanisms.test.ts": 2.7,
+  "merged.test.ts": 0.4,
+  "mirrorline.test.ts": 0.4,
+  "movelinks.test.ts": 10.9,
+  "moving.test.ts": 11.3,
+  "mud.test.ts": 21.2,
+  "orbit.test.ts": 30.5,
+  "placement.test.ts": 0,
+  "places.test.ts": 23,
+  "players.test.ts": 0.4,
+  "power.test.ts": 10.7,
+  "quality.test.ts": 0,
+  "racks.test.ts": 5.1,
+  "range.test.ts": 3.7,
+  "readouts.test.ts": 8.5,
+  "records.test.ts": 4.1,
+  "ridge.test.ts": 29.7,
+  "robotfights.test.ts": 115.2,
+  "robots.test.ts": 93.4,
+  "robottrips.test.ts": 11.7,
+  "rockets.test.ts": 18.1,
+  "round.test.ts": 20.6,
+  "showpieces.test.ts": 13,
+  "slew.test.ts": 4.6,
+  "sound.test.ts": 10.4,
+  "stages.test.ts": 18.8,
+  "strain.test.ts": 23.3,
+  "stretch.test.ts": 11.2,
+  "swap.test.ts": 0.2,
+  "terrain.test.ts": 10.1,
+  "track.test.ts": 12.4,
+  "tracks-grip.test.ts": 6.8,
+  "turning.test.ts": 6.2,
+  "ujoint.test.ts": 10.9,
+  "weight.test.ts": 5.7,
+  "wheels.test.ts": 11,
+  "wide.test.ts": 8.4,
+  "works.test.ts": 11.4
+ },
+ "slow": {
+  "aim.test.ts": {
+   "motors that drive the wheels are left alone": 0.8,
+   "turrets come round, settle on the target and stay there": 2.5,
+   "the shell goes where the sight says, near and far": 1.4,
+   "a better motor brings it round faster, and a heavy turret is slower": 1.6,
+   "it stays on target while the machine drives, turns and looks along with it": 3.9,
+   "on the bumpy meadow it holds on too": 0.8,
+   "at its stops it waits, and says so": 0.5,
+   "every turret aims by itself": 0.5,
+   "Bullseye is in the Garage, ready to go": 0.6,
+   "a key that is held wins, and the sight takes over again after it": 0.4,
+   "told how fast a target goes, it hits it on the move": 0.3,
+   "a sight is saved like any part, and machines without one have nothing of it": 0.2
+  },
+  "angled.test.ts": {
+   "a load on the gear never turns the worm, however heavy, but the worm turns the load both ways": 2.5,
+   "Open Gear Crane drives, steers, lifts with its worm and holds": 1.1,
+   "two bevels turn a corner by their teeth, which stay in each other’s gaps, every way round": 0.2
+  },
+  "bench.test.ts": {
+   "a machine in any corner can be built, kept, mirrored, moved and undone, and stands on the deck": 0.9,
+   "machines from before load as they were, also from the edge of the old bench and beyond it": 0.4,
+   "the largest machines, long or wide, drive off the deck and down the ramp in one piece, and back up it": 4.7,
+   "a machine in trouble close to the bench is set down beside it or on it, never half in the boards": 4.2
+  },
+  "benchview.test.ts": {
+   "the camera is never inside a part, nor under the deck unless it looks up, from any side, at any height, however close": 1.5
+  },
+  "body.test.ts": {
+   "a car with a body drives, nothing works loose, and a hundred pieces are no trouble": 1.5,
+   "the air rewards a long low nose, a blunt block and a flat beam are the same to it, and round beats steep": 0.4
+  },
+  "boom.test.ts": {
+   "trees of every size come down in the end, and the big ones take more": 1.6,
+   "reach, push and what breaks follow the power, and 1 is the blast it always was": 0.4,
+   "a rock is as solid as ever to a car, cracks under fire, and its pieces come to rest": 0.5,
+   "whatever holds still shows that it was hit: ground, deck, bridges and buildings too": 0.7,
+   "many trees at once: a limit to the bodies, and nothing is left hanging in the air": 1,
+   "small knocks from a fast gun add up on posts and poles as well": 0.6,
+   "the distance boards on the range are met by shells and by nothing else": 0.5,
+   "a shell finds trees far away from the machine that sent it, from the meadow too": 0.2
+  },
+  "breaks.test.ts": {
+   "a lantern, a fence and a young tree give way and only slow a car a little; a big tree stops it": 2.1,
+   "a wheel that hangs on links breaks things as well as a bumper does, for the same price": 6.7,
+   "with the whole meadow flattened there is a limit to what lies about, and the errands go on": 2.1
+  },
+  "chain.test.ts": {
+   "chain examples run": 0.9,
+   "the motorbike drives as well with ordinary gears, and the tray offers only those": 0.4,
+   "motorbike steers and stays up": 0.3,
+   "a chain to a spring hub drives a cart": 0.2
+  },
+  "chart.test.ts": {
+   "squares of the map meet without a seam, near home and far from it": 1.2,
+   "dragging the map only works out what comes into view, a little at a time, and coarse land comes first": 0.7,
+   "no road and no flag is missing from the map, and it never keeps more than so much": 4,
+   "another world has another map": 0.3
+  },
+  "cheap.test.ts": {
+   "no ground near a place is higher than its crest": 1.8,
+   "robots that come near at the same time wake up one after the other": 1
+  },
+  "copter.test.ts": {
+   "the player's own quad lifts off, hovers, goes where it is told and lands": 2.9,
+   "three, six and eight propellers, lopsided ones, and big and small together all fly": 2.9,
+   "blades that all turn it the same way: it says so, sets them right, and flies even when told not to": 0.5,
+   "six fly on without one propeller, and four come down": 1.4,
+   "too heavy does not fly, and it says what it lifts and weighs; a load makes it slower": 0.4,
+   "motors that turn wheels are left alone, and W drives until it is in the air": 0.5,
+   "thrown over in the air it catches itself, and from its back it turns over": 0.7,
+   "with breaking on, a flight and a landing leave everything whole": 0.5,
+   "the ones in the Garage fly as they are, and the Pelican carries the bench": 1,
+   "two propellers on one shaft are one thing to it, and both push up": 0.2
+  },
+  "couplings.test.ts": {
+   "every coupling joins what turns together, in every machine of the garage, and is drawn on its line": 1.6
+  },
+  "drivetrain.test.ts": {
+   "every example fits together, saves, loads and has no complaints": 1.1
+  },
+  "driving.test.ts": {
+   "First Buggy: rests, goes, steers and stops": 1.2,
+   "Sunday Roadster: rests, goes, steers and stops": 0.5,
+   "Steam Tractor: rests, goes, steers and stops": 0.5,
+   "reversible engines reverse; petrol needs the gearbox": 0.5,
+   "higher gears are faster": 1.2,
+   "locking the differential gets the Diff Lock Buggy over bumps that stop it with the differential open": 4.3,
+   "the starter car seldom gets stuck on the way to the market with one wheel in the air": 3
+  },
+  "effects.test.ts": {
+   "effects only look: a machine drives exactly the same with and without them": 4.6,
+   "a tracked machine throws mud, right where it is, a little when slow and a lot when its tracks spin": 1.3,
+   "standing still is calm, and a dry road gives dust but no water": 0.9,
+   "water splashes when something falls in, sprays with speed, and washes mud off": 0.6,
+   "a slow computer gets less of it": 1.1
+  },
+  "electric.test.ts": {
+   "without a pack nothing moves and the bench says what to add; one pack anywhere is enough to go": 1,
+   "short of power every motor gets the same part of it, and pulling away takes hardly any": 1.9,
+   "the top speed the bench names is what it then does, held back by its packs or not": 4.1,
+   "it drives steered wheels, on either side of the hub, and wheels on an arm with a spring": 1,
+   "one motor for each track: A and D turn it on the spot, both ways": 0.9,
+   "a pack that breaks off takes its power along": 1
+  },
+  "engines.test.ts": {
+   "engines left on Auto pull together through meshing gears, with nothing else attached": 1.3,
+   "nothing changes for a propeller on the block, or for the machines in the Garage": 1
+  },
+  "errands.test.ts": {
+   "First Buggy takes the picnic basket from start to finish": 2.5,
+   "Crane Truck puts the bird house on the stump": 0.8,
+   "Steam Tractor carries the heavy bench on its tail": 0.5,
+   "a load has weight, and lets go cleanly": 0.5,
+   "any loose thing can be held without shaking the machine": 3.1,
+   "First Buggy can do the two errands offered after the picnic, all the way from the bench": 2,
+   "the Steam Tractor and the 4x4 bring the millstone up to the mill, First Buggy cannot": 6.6,
+   "the stock airship cannot lift the millstone, nor drag it into the yard; one more balloon and two more propellers do it": 8.4,
+   "nothing that hovers gets the apples under the market roof": 7.2,
+   "the hint for a crane says which way it really swings": 1.5,
+   "a heavy tail that lifts the steering wheels is noticed, and the tractor stands up to it": 0.6,
+   "Delivery Airship brings the lantern up to the lighthouse": 0.5
+  },
+  "extras.test.ts": {
+   "every example can be built by following its booklet": 1.9,
+   "a loose balloon drifts up gently": 0.4,
+   "the first buggy can drive a whole lap: under the arch, over the hump and round the bend": 3.2,
+   "a machine stuck against a tree gets going again after one press": 4.2
+  },
+  "fixedlinks.test.ts": {
+   "it holds still while driving, and weighs what a link weighs": 0.6,
+   "a long one that is bent carries far more than a triangle does, and the further out the load the worse": 0.4,
+   "bent too far it snaps with a reason, the pieces come apart, and a triangle holds": 0.5,
+   "machines from before have none, and the booklet tells the two kinds apart": 0.8,
+   "across a moving joint it says so, and everything else goes on working": 0.3,
+   "ends on one piece, chains of them and a wheel carrier are all fine": 0.3,
+   "across a corner it takes the load off the studs, and a hinge it held is free once it snaps": 0.2
+  },
+  "flight.test.ts": {
+   "the slippery one rolls on further, and drag at the tail turns the nose into the wind": 1.3,
+   "long narrow wings glide much further than short wide ones of the same size": 1,
+   "it flies level by itself with the help, and only answers the keys without": 0.5,
+   "a bigger engine flies the same plane faster, and so do blades for speed": 1.7,
+   "the top speed on the bench is the one it reaches": 7.2,
+   "the air never gives energy, however a machine is thrown": 1.3,
+   "eighty parts at a hundred and twenty studs a second stay calm": 0.5,
+   "a sensible plane holds together in turns and pull-outs, an absurd one folds its wings": 1.5,
+   "with the engine off it glides down to the track and stands": 1.3,
+   "old propellers load as they were, mirrored blades keep their pitch, and garage machines still load": 1.1,
+   "a stall is announced before it comes, drops the nose, and is over once it has its speed back": 0.4,
+   "the bench says how it will balance, and it does": 0.4
+  },
+  "freewheel.test.ts": {
+   "while it drives, both sides turn at exactly the same speed, whichever way the car and its engine point": 1,
+   "it goes as fast as a plain shaft would": 0.5,
+   "off the pedal the car runs ahead of its motor, and nothing but a little friction goes through": 1.7,
+   "S goes nowhere while it is open, the driver hears why, and locked it drives back": 0.4,
+   "locking while the car runs far ahead slips first, and jolts nobody": 0.7,
+   "two engines with different top speeds: at every speed the pull is at least that of the better one alone": 0.6,
+   "a freewheel behind every engine, with a gearbox: smooth, whole, and as strong as without": 0.5,
+   "W gets through in every gear, reverse as well, and the automatic can turn the car back": 1.3,
+   "top speed: the slower motor behind a freewheel does not hold the car back, on the bench or on the road": 1.2,
+   "an engine that the wheels can run away from does not forbid a low gear": 0.7,
+   "the bench says when it can never pass drive, and is quiet otherwise": 0.6,
+   "no energy comes from nowhere: shafts left alone only ever slow down, whatever is locked or opened": 0.2,
+   "it survives saving with its key and how it starts; machines without one are untouched": 0.2
+  },
+  "full.test.ts": {
+   "a gear right at the engine holds the full pull of that engine, whichever engine and size": 12.3,
+   "the car with two V12s holds at every speed: as built, and geared down by a chain with big enough gears": 8.7,
+   "a chain on its small 8T snaps under both engines, and says what would hold": 1.3
+  },
+  "gearbox.test.ts": {
+   "the ends keep to it while driving, to a millionth of a turn": 2.7,
+   "shifting at full power throws nothing about and breaks nothing": 2.9,
+   "it does not go into a gear that would tear the engine apart, and says so": 0.5,
+   "the automatic goes up through its gears and ends in the fastest one, without hunting": 3.8,
+   "the automatic is calm when coasting, goes down when braking, and turns back with S": 1.4,
+   "too much for a small box strips its teeth, on Sturdy too, and the message says what to do; the right box holds": 4.2,
+   "the low range has a key of its own, goes with any other box, and crawls up what nothing else climbs": 2.6,
+   "the automatic picks the gear that climbs a hill best and keeps it": 22.3,
+   "Q and E take over from the automatic for a while": 1.1,
+   "a stripped box no longer carries anything, and the rest drives on": 0.4,
+   "the four-speed gearbox is what it always was, and old machines have it as before": 0.2,
+   "two boxes together: their ratios multiply, Q and E move both, and only one turns back": 0.2
+  },
+  "gears.test.ts": {
+   "a motor pulls three times as hard through a 48T, and nothing is won for free": 0.4
+  },
+  "guns.test.ts": {
+   "the gun gets back exactly the push it gives the shell": 1,
+   "the range on the card is where a real shot comes down": 0.9,
+   "nothing is too thin to stop a shell, not even at full speed": 0.7,
+   "holding the key fires again as soon as it is loaded, and old shells go away": 0.5,
+   "on a recoil slide with a shock absorber the gun goes back and comes home, and the frame feels a softer push": 0.5,
+   "a shot at the machine itself breaks it only when things may break": 0.4
+  },
+  "heights.test.ts": {
+   "a stage in orbit stays up there, calm and in one piece": 3.8,
+   "a copter and a plane that are set down high up sink, and lower down they do not": 2.7,
+   "Sky Needle gets past the edge of space, about as high as the bench says": 3.6,
+   "a cluster of six boosters under three stages flies about as high as the bench says": 1.6
+  },
+  "inbox.test.ts": {
+   "a tank with twelve V12s shears the collars at its T-boxes, and holds once the axles go into them as the message says": 4.4,
+   "on Realistic the T-box itself strips, and a Heavy one in its place holds": 2.8,
+   "the tank from the Garage puts no more on its T-boxes than they take": 3.2
+  },
+  "joints.test.ts": {
+   "the homemade front end feels like the ready-made one": 2.5,
+   "homemade cars survive a rough ride": 3.1,
+   "a locked differential pulls out a car with one wheel on ice; an open one does not": 0.7,
+   "it also helps in the real meadow, hung up on the edge of the deck": 0.8,
+   "which way is left is worked out from what the servo moves, even through a tie rod": 2.1,
+   "shocks hold up a load, settle, and are firmer at higher settings": 0.6,
+   "the Diff Lock Buggy differential still works while unlocked, and the clutch choice survives being set upright": 0.2,
+   "W goes forwards even if the clutch starts open": 0.2,
+   "a servo that moves no wheels lifts its load, and steering stays with the motors": 0.2
+  },
+  "kits.test.ts": {
+   "a car built from kits in four clicks drives, steers, reverses and stops, not far behind the First Buggy": 6.3,
+   "the kit car takes a rough landing and settles again": 1.7,
+   "every kit stands on the bench, every way round, as ordinary parts with one undo and no trace in the save": 1.4,
+   "a corner drive takes a motor round a bend, and a crane arm lifts and holds": 1
+  },
+  "land.test.ts": {
+   "the same number and style is the same land, whatever was looked at before, and any other is another land": 5.5,
+   "a plan that was made on another thread gives just the same land and the same roads": 5.1,
+   "the level of water is there to ask for anywhere, and it is wet where that is above the ground": 2.4,
+   "roads lead from the meadow to all sides, are never too steep, and lie on the ground or on a bridge over dry feet": 0.4,
+   "no tree stands on a road, in the water or in the meadow": 0.8,
+   "a car drives on solid ground anywhere, also so far out that places are counted anew, and comes home": 0.6,
+   "at 100 studs a second the ground is always there, and what is behind is taken away": 1.8
+  },
+  "length.test.ts": {
+   "two engines on one shaft pull harder than one, whichever way round the second one is": 0.9
+  },
+  "links.test.ts": {
+   "a link across a hinge makes a stiff triangle": 0.6,
+   "two links and a shock hold a wheel upright and let it travel": 1.5,
+   "a crank swings a lever through a link, round and round, without coming apart": 0.4,
+   "the Dune Buggy stands high, soaks up bumps and drives like a car": 3.1,
+   "the Dune Buggy survives a rough ride": 1.3
+  },
+  "lockdiff.test.ts": {
+   "open it drives like a differential": 2,
+   "with one driven wheel in the air the car is stuck while open and drives off once locked": 0.5,
+   "locking at speed in a bend is smooth: no jolt, nothing breaks, and it takes hold within a second": 0.8,
+   "it keeps quiet about unfinished builds, centre differentials and two engines that share one": 1.5,
+   "locked, both sides turn at exactly the same speed and the ratio stays 2:1": 0.2
+  },
+  "mechanisms.test.ts": {
+   "windmill turns steadily at the worm ratio": 0.5,
+   "crane slews, lifts and holds its boom": 0.7,
+   "airship climbs, steers and comes back down": 0.4,
+   "skittles, crates and ball wait for the player": 0.7
+  },
+  "merged.test.ts": {
+   "a chain-driven machine can carry something on a magnet": 0.4
+  },
+  "mirrorline.test.ts": {
+   "the middle of the machine is where it is the same on both sides": 0.3
+  },
+  "movelinks.test.ts": {
+   "links lie on the same side of the same holes, and hold the same way, wherever the machine goes": 0.8,
+   "the Dune Buggy drives the same after it was raised, slid and turned": 1.8,
+   "moving part of a machine judges links and drive shafts by the rules for single parts": 7.4,
+   "a T-box drives both wheels through a drive shaft on each side, also after a move": 0.6
+  },
+  "moving.test.ts": {
+   "raising a chained machine keeps every part, chain and setting, and is one step to undo": 1.2,
+   "turning a machine changes nothing about how it works, whichever way it faces": 2.7,
+   "a turned and shifted machine drives just the same, towards where its driver looks": 2.3,
+   "a group fits exactly where all of its parts would, by the rules for single parts": 4.3,
+   "a machine built up in the air is set down on its wheels to drive": 0.4,
+   "mirror goes along with the whole machine, turned or not, and with its save": 0.2
+  },
+  "mud.test.ts": {
+   "in the same mud, locks, big wheels and tracks pay off": 3.2,
+   "low range digs less under a heavy foot": 1.3,
+   "ruts stay, and take no more room than so much": 1.3,
+   "Boggy Hollow lies clear of every road, and is the same in every world": 5.4,
+   "the hardest trail can be driven with locks and low range or on tracks, and stops an ordinary road car": 7.3,
+   "the easy trail is for everyone": 1.8,
+   "set upright always finds firm ground close by, even from the middle of the mud": 0.5,
+   "roads and firm ground know nothing of mud": 0.4
+  },
+  "orbit.test.ts": {
+   "the forecast and the flight itself agree: rising through thin air, going round, and at the speed nothing goes beyond": 18.5,
+   "the last stage goes round for a lap, and a push backwards ends it": 3.4,
+   "high up W leans the nose over as long as it is held, and it stays there when let go": 0.4,
+   "the rocket in the Garage reaches orbit when it is flown by the card: leaning 0.7 from 5000": 3.9,
+   "the rocket in the Garage reaches orbit when it is flown by the card: leaning 0.5 from 6000": 3.8,
+   "that rocket has nothing to complain about on the bench, and fits there": 0.2
+  },
+  "places.test.ts": {
+   "there are places worth going to all over, away from the road, the same whatever was looked at before": 6.1,
+   "every landmark and every village is a place with a name of its own, dry, and in one piece": 1.2,
+   "holding W from the bench brings any ordinary car out onto the open road, in every world": 12.9,
+   "a light machine with wide panels floats at the height of the water there, in the sea and in a lake high up, and a heavy crane goes to the bottom": 2.6
+  },
+  "players.test.ts": {
+   "machines built by players open whole, keep their name and have nothing to complain about": 0.4
+  },
+  "power.test.ts": {
+   "every engine turns a shaft, runs both ways round when mirrored, and loads again": 1,
+   "asking too much spins the wheels, and a power slide can be caught": 0.6,
+   "nothing goes through a thin wall or the ground at top speed": 7.3,
+   "an engine gives what its card says on any shafts, and Steady is a setting that old machines get where they need it": 1.4,
+   "steering help leaves everyday speeds alone, follows the wheelbase, and can be switched off": 0.3
+  },
+  "racks.test.ts": {
+   "a gear drives a rack its own rim along for every turn, and it stops where its teeth end": 0.6,
+   "a bigger gear moves it further and pushes less, with the same push both ways": 0.6,
+   "racks end to end are one long rack, and a gear runs from one onto the next": 0.5,
+   "a worm lifts a heavy load on an upright rack and holds it anywhere; a small motor alone does not, and the bench knows": 0.9,
+   "a load that sinks on a rack spins up its gear and makes no energy, not even when it lands": 0.5,
+   "the rack buggy turns both wheels with A and D, comes back by itself, drives straight, and is the same after a save": 1.8
+  },
+  "range.test.ts": {
+   "the range lies level, and away from roads and places in every world": 1.3,
+   "everything on the range stands by itself, falls when it is hit, stands again when asked, and goes when nobody is near": 1.7,
+   "a solid shell knocks the last and biggest board over": 0.7
+  },
+  "readouts.test.ts": {
+   "turning force follows the gears: three times more behind a gear three times as big, and nothing gets lost": 0.5,
+   "what the bench expects flat out is what the machine then does": 2.2,
+   "the weight is where it is, and the wheels share it as they do on the ground": 5.5,
+   "two pairs of gears side by side share the work": 0.3
+  },
+  "records.test.ts": {
+   "knocks are heard when things hit, and driving about is quiet": 2.3,
+   "an airship flies on over the edge of the meadow, and keeps the height it was given": 1.5,
+   "cargo caught underneath is noticed, and the machine is set down beside it": 0.3
+  },
+  "ridge.test.ts": {
+   "every world has the ridge, beside a road and clear of everything that was there before": 1.8,
+   "the ridge is found before anything else asks for the land, and only its own ground is changed": 5.8,
+   "the off-roader with two gearboxes and four tracks gets past none of them by holding W": 14.7,
+   "each of them can be passed, light and with little power": 4,
+   "two winches bring the big stone into the ring: one on the post, one on the stone": 1.2,
+   "the bridge bears a long machine that would be too heavy if it were short, and is whole again when asked": 1.7,
+   "a machine in the crack or at the foot of the steps is not set down on top": 0.3
+  },
+  "robotfights.test.ts": {
+   "Stilts: one ram costs it what it is meant to, by the side that takes it": 4.1,
+   "Old Smoky: one ram costs it what it is meant to, by the side that takes it": 1.9,
+   "Haulier: one ram costs it what it is meant to, by the side that takes it": 2.2,
+   "Old Iron: one ram costs it what it is meant to, by the side that takes it": 1.8,
+   "Doorstop can be beaten in two minutes with its weakness in mind: behind": 3.6,
+   "Old Iron can be beaten in two minutes with its weakness in mind: circle": 13.5,
+   "a Fizz comes and goes off: a good push, and nobody is counted as beaten": 0.5,
+   "on its back it is beaten, if the player had a hand in it": 1.5,
+   "Pip: one ram costs it what it is meant to, by the side that takes it": 3.8,
+   "Doorstop: one ram costs it what it is meant to, by the side that takes it": 1.6,
+   "Fizz: whoever runs into it sets it off": 0.5,
+   "Longshot can be beaten in two minutes with its weakness in mind: behind": 3.5,
+   "it gives warning before every shot, misses at first, and hits somebody who just stands there": 4,
+   "whoever keeps driving and turns when the eye flashes is hit much less": 13.8,
+   "once the player lies on its side they cheer and leave, and they wait a while after it was set upright": 2.4,
+   "enough hits and it falls apart, with pieces flying, and is beaten once": 0.4,
+   "Whirligig: one ram costs it what it is meant to, by the side that takes it": 4.1,
+   "Longshot: one ram costs it what it is meant to, by the side that takes it": 2.2,
+   "Whirligig can be beaten in two minutes with its weakness in mind: ram": 2,
+   "Haulier can be beaten in two minutes with its weakness in mind: ram": 3.7,
+   "The Duke can be beaten in two minutes with its weakness in mind: circle": 17.4,
+   "a Pip follows, comes close, and never touches anybody": 1.3,
+   "Scamp: one ram costs it what it is meant to, by the side that takes it": 3.4,
+   "The Duke: one ram costs it what it is meant to, by the side that takes it": 2.3,
+   "Scamp can be beaten in two minutes with its weakness in mind: behind": 3.1,
+   "Stilts can be beaten in two minutes with its weakness in mind: ram": 1.8,
+   "Wasp can be beaten in two minutes with its weakness in mind: shoot": 3.8,
+   "Old Smoky can be beaten in two minutes with its weakness in mind: behind": 6.3,
+   "nobody is stood over for long: whoever drives away gets away": 2.5,
+   "behind a wall nobody is shot at": 1.1,
+   "a peaceful one that is hit runs away, and does not hit back": 0.9
+  },
+  "robots.test.ts": {
+   "Doorstop: every look can be built, stands, drives, steers and holds together": 5,
+   "Wasp: every look can be built, stands, drives, steers and holds together": 2.5,
+   "Old Smoky: every look can be built, stands, drives, steers and holds together": 3.2,
+   "The Duke: every look can be built, stands, drives, steers and holds together": 4.5,
+   "far away one is only a place on its round, near by it is a machine, and it goes on from where it was": 1.9,
+   "only so many go for the player at once, and never more than six are awake, the nearest": 9.9,
+   "where places are counted from another point all at once, and where the world comes round, it drives on as if nothing happened": 1.4,
+   "a shell and its blast go to the part they hit": 0.4,
+   "Scamp: every look can be built, stands, drives, steers and holds together": 5.1,
+   "Stilts: every look can be built, stands, drives, steers and holds together": 3,
+   "Whirligig: every look can be built, stands, drives, steers and holds together": 2.2,
+   "Old Iron: every look can be built, stands, drives, steers and holds together": 3.7,
+   "Haulier hits what it aims at, at every level": 0.8,
+   "Old Iron hits what it aims at, at every level": 0.6,
+   "nobody is set down afresh before the eyes of the player, however stuck it is": 1.8,
+   "a crew travels its round without getting stuck for long": 13.4,
+   "a warhead that goes off beside it, and the flame of a big rocket motor, push it away": 0.6,
+   "Pip: every look can be built, stands, drives, steers and holds together": 4.3,
+   "Fizz: every look can be built, stands, drives, steers and holds together": 2.4,
+   "Haulier: every look can be built, stands, drives, steers and holds together": 4.1,
+   "Longshot: every look can be built, stands, drives, steers and holds together": 3.7,
+   "Longshot hits what it aims at, at every level": 1.5,
+   "The Duke hits what it aims at, at every level": 0.5,
+   "robots that are off cost nothing, and those far away do not move a machine by a hair": 1.3,
+   "a crew travels its round over the line where the world comes round without getting stuck for long": 14.8,
+   "a winch hooks onto it and pulls it in, also after something came off, and lets go when it leaves the world": 0.5,
+   "two machines push each other as hard as each is heavy, in one step of the world": 0.2
+  },
+  "robottrips.test.ts": {
+   "rounds are fixed by the world number: the same again after another world, and in whatever order they are laid": 1.8,
+   "rounds keep clear of water, steep places, home and places worth going to, and close upon themselves": 3.3,
+   "where somebody is on its round never jumps, and who comes behind comes the same way": 0.8,
+   "over the far side of the world there are the same crews on the same rounds, seen from either side": 3.9,
+   "no piece of laying a round takes more than its share of work": 1.7
+  },
+  "rockets.test.ts": {
+   "holding the key fires steadily, and all the kicks together are the push of all the rounds": 1.1,
+   "eight machine guns never have more than a handful of rounds in the air for long": 1.5,
+   "the first rocket goes up as high as the bench says and comes down gently": 0.5,
+   "two stages go far higher than the first one alone": 0.6,
+   "boosters at the sides fall away when they are let go": 0.5,
+   "the platform hovers where its throttle is left, and lands on its feet": 0.5,
+   "a missile from the firing line brings the brick tower down": 0.8,
+   "the missile truck hits the target it stands in line with, with R held and one press of X": 0.7,
+   "the first rocket anybody builds goes up high without fins, and straighter and higher with them": 5.5,
+   "a longer booster pushes harder and burns longer, and still lifts itself with ease": 1,
+   "rockets lift things, each nozzle a good deal more than the one before, but not everything": 0.8,
+   "two boosters lift a whole car off the ground, and the panel counts all of it": 1.3,
+   "every stack of stages gets its forecast, also one that leans over: a nozzle and a tank on a booster": 0.7,
+   "a full tank goes up when it is hit hard, an empty one does not": 0.3,
+   "a rocket car drives off on its nozzles alone": 0.3,
+   "a missile with fins flies the way it points, and one without wanders": 0.3,
+   "every world has landing pads on dry, level ground, each further out than the last": 0.4,
+   "a warhead goes off after a fall or on its key, but not when it is only set down": 0.2
+  },
+  "round.test.ts": {
+   "the land is the same again after one trip round: height, colour, roads, mud and solid ground": 5.2,
+   "there is no step in the land where it comes round, neither in height nor in colour": 2.4,
+   "what stands on the land is the same from both sides: trees, places, tracks, bridges, poles and fences": 1.9,
+   "what was knocked over is down from whichever side somebody comes, and ruts stay": 1.4,
+   "something in orbit crosses to the other side without a jump, in both directions and at the corner, and is counted from there": 4.5,
+   "a machine on the ground crosses on solid ground, and one that has been once round comes home to its own bench": 3.3,
+   "an ordinary car drives over the line, on a road": 0.4,
+   "the map shows each place once, and home where it is nearest": 1.1,
+   "roads that cross to the other side meet there, and the ground carries them": 0.2
+  },
+  "showpieces.test.ts": {
+   "fighter plane: takes off, climbs, turns both ways, and levels out": 1.4,
+   "fighter plane: takes off on the throttle alone, and lands itself when you let go": 1.4,
+   "fighter plane dives with F, pulls out again, and flies on level with nothing but the throttle": 2,
+   "race car: the fastest thing on wheels, and it keeps them on the ground": 5.7,
+   "Meadow Express pulls its wagon down the ramp and round a bend, and backs up": 1.1,
+   "Duck Wheel turns at its gearing, both ways, and every cabin hangs level": 1.1
+  },
+  "slew.test.ts": {
+   "a crane with a worm turns while its key is held and then stays exactly where it is, with a heavy load far out": 1.5,
+   "when its bearing goes the top is loose, and the rest still works": 0.5,
+   "the tank turns its turret with a key while its gun has its own, and salvos over the side neither tip it nor move the turret": 2.3
+  },
+  "sound.test.ts": {
+   "every tyre knows what it stands on": 2.1,
+   "every sound can be drawn, is never silent, never broken and never too loud": 0.7,
+   "listening never changes what a machine does, on the meadow or far out": 3.9,
+   "driving off is heard: rolling, wind and what the tyres stand on, and it all dies away again": 1.8,
+   "a landing thuds, and a hard one sends the springs to their stops": 0.5,
+   "gears, the low range, a lock and a freewheel each say what they do": 0.6,
+   "driving into the pond splashes, once or twice and not all the time": 0.5,
+   "every engine there is has a voice, and one nobody thought of gets a fitting one": 0.3
+  },
+  "stages.test.ts": {
+   "after a stage is dropped the game goes on with the piece in front, whatever fuel, nose or parachute there is": 2.7,
+   "a dropped stage that lands, breaks or opens its parachute changes nothing": 1.2,
+   "boosters at the sides fall away, and the middle stays the one that is followed": 0.5,
+   "it is the same with every strength, and when something gives way in a dropped stage by itself": 0.9,
+   "a whole flight of a cluster with stages: the record and the landing are those of the last stage": 13,
+   "a truck stays followed when its missile leaves, and so does a stand": 0.5
+  },
+  "strain.test.ts": {
+   "a long arm with a heavy load gives way at its root, with a warning first and a reason after": 0.6,
+   "a V12 tears the teeth off a small gear far out on its axle, but not right at the engine, and a V8 does not": 1.1,
+   "machines from the Garage take a drop of four studs, those without wheels two, and full throttle": 9.5,
+   "the car with two V12s on links takes full throttle on a flat track once it is braced": 1.8,
+   "Sturdy: machines from the Garage take a drop of eight studs, and the braced car full throttle, the handbrake and hard bumps": 5.4,
+   "being set down breaks nothing, not even from a few studs up, and nor does being set upright at speed": 2.9,
+   "a post under the other end takes most of that load": 0.4,
+   "a shaft that is only joined end to end shears off, and the wheel behind it stops being driven": 0.4,
+   "pieces that came off stay with the ground when the world is counted from another place, and when the rest is set upright": 0.4,
+   "Sturdy: a wall at 45 still breaks something": 0.2,
+   "another choice while driving counts at once, and its percentages are of the new strength": 0.2,
+   "when the chain that drives the wheels snaps, the message says that the drive is gone": 0.2
+  },
+  "stretch.test.ts": {
+   "links that hold a light piece twice over do not fight, stretch or make speed out of nothing": 11
+  },
+  "terrain.test.ts": {
+   "the same number is the same land, whatever was asked before, and another number or style is another one": 2.4,
+   "there is no step in it anywhere, not even where it comes round": 4.1,
+   "rivers never run uphill, and every one of them ends in the sea or in a lake": 0.5,
+   "no water stands above its banks": 1.1,
+   "the plan is made in small steps, and roads find their way between the villages": 1.9
+  },
+  "track.test.ts": {
+   "every wheel runs at exactly the speed of the track, and the ground passes at the same": 0.6,
+   "at rest nothing moves, also on a slope, and it stands on its tracks": 1,
+   "it climbs a step and crosses a ditch that its wheels alone cannot": 1.6,
+   "A turns it left on the spot with a motor on each side, and brakes one track behind a differential": 2,
+   "wheels on arms move under the track, and it stays on over bumps": 1.1,
+   "left alone, loosely held wheels in a track come to rest instead of whirling for ever": 1.5,
+   "a track never gives a loose machine energy, however its wheels flop about": 0.7,
+   "pieces that rub on the ground under a loose machine hold it where it is": 0.7,
+   "rolling on without a push it only ever loses energy": 0.7,
+   "it stays calm at the speeds these machines reach, and scrubs speed off in a bend": 1,
+   "a track snaps when it pulls too hard, says why, and leaves the rest running": 0.7,
+   "two tracks with twelve wheels each cost less than a millisecond a step": 0.3,
+   "with every wheel on a turntable of its own the machine holds the track, and does not drive off by itself": 0.2,
+   "the Mud Badger is in the Garage and drives": 0.2
+  },
+  "tracks-grip.test.ts": {
+   "under the same weight wide tracks hold across a slope of earth where narrow ones slide, and on a hard one both slide": 2.8,
+   "a very heavy machine on narrow tracks gains little": 0.9,
+   "it still turns on the spot in earth as fast as on a hard floor": 1.6,
+   "left standing across a slope of earth it stays where it is": 1.1,
+   "sliding and spinning over earth without a push, it only loses energy": 0.3
+  },
+  "turning.test.ts": {
+   "no press is dead: it changes what you see, or it says why it cannot; and one press back always undoes one press": 4.5,
+   "any way round is at most a few presses from any other": 1.6
+  },
+  "ujoint.test.ts": {
+   "turning passes a hinge at the same speed and the same way round, without welding the arm to the frame": 0.5,
+   "the 4x4 drives as well as the First Buggy: still, straight, both ways round, and up a steeper hill": 3.7,
+   "a longer half-shaft, with an axle floating between its joints, works too": 0.5,
+   "the 4x4 follows the lane past the lanterns without touching one": 4.2,
+   "the 4x4 survives a rough ride with its half-shafts in one piece": 1.5,
+   "the front wheels of the Homemade Buggy can be powered": 0.5
+  },
+  "weight.test.ts": {
+   "pulling the handbrake in a bend swings the tail out, and it catches when you let go": 1.5,
+   "an electric car rolls on when you let go, but stays put once it stands": 2.1,
+   "ballast makes the same car slower off the mark": 0.8,
+   "a propeller pushes less the faster it goes, and only pushes an ordinary car along the ground": 0.5,
+   "the forces in joints, tyres and shock absorbers are there to read, and a crash is felt": 0.7
+  },
+  "wheels.test.ts": {
+   "a broad wheel steers only as far as there is room, says so, and goes round the frame with room enough": 1.6,
+   "on the salt steel rolls furthest, and balloons and paddles stop soonest": 2.6,
+   "paddles pull away in mud and road tyres on the road": 1.8,
+   "a broad wheel stands level by itself, and one that carries too much far out breaks off its axle": 1.2,
+   "the two showpieces go together by hand, keep their shape in a save, and drive without breaking": 3.4
+  },
+  "wide.test.ts": {
+   "every bridge near home and far away leaves 24 studs between its railings, and a road runs onto it and off again without a step": 3.4,
+   "nothing stands within the clear width of any road or bridge": 3.7,
+   "a car fifteen studs wide drives over a bridge at 30 studs a second without touching the railings": 1,
+   "a big car that needs help on a bridge is set down on the road, not under the bridge": 0.2
+  },
+  "works.test.ts": {
+   "a truck that got stuck in the mud pulls itself out on a tree": 2.4,
+   "a tank of eight tonnes with its engine off is pulled through the mud": 1.1,
+   "a small tree comes down when it is pulled too hard, a big one and a rock hold, and the rope keeps the trunk": 1,
+   "a crane lifts, holds and lowers on a rope between two parts": 0.5,
+   "an overloaded rope snaps when things may break, and never when they may not": 0.6,
+   "a piston moves, stops at its ends, holds where it is, and stalls under too much": 1,
+   "working machines come to rest": 1.1,
+   "a grabber takes a crate, lifts it, and lets it go": 0.5,
+   "what is held comes along when the machine is set upright or loses a part": 0.5,
+   "a grabber holds on to a rock, a tree and a felled trunk": 1.3,
+   "a rope pulls and never pushes": 0.4,
+   "a drum takes what the shaft gives, and the pull is felt by the engine": 0.3,
+   "the strain readout knows the winch and the piston": 0.4,
+   "a piston does no more work than its pump": 0.3,
+   "winch, brake and rope keep to their figures, and no more work comes out than its motor can do": 0.2
+  }
+ },
+ "keep": [
+  "a copter and a plane that are set down high up sink, and lower down they do not",
+  "rockets lift things, each nozzle a good deal more than the one before, but not everything",
+  "the range lies level, and away from roads and places in every world",
+  "rounds are fixed by the world number: the same again after another world, and in whatever order they are laid",
+  "a tank of eight tonnes with its engine off is pulled through the mud",
+  "in the same mud, locks, big wheels and tracks pay off",
+  "roads and firm ground know nothing of mud",
+  "two boxes together: their ratios multiply, Q and E move both, and only one turns back",
+  "the Diff Lock Buggy differential still works while unlocked, and the clutch choice survives being set upright"
+ ]
+}

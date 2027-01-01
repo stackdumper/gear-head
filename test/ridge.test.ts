@@ -19,6 +19,7 @@ import type { Input } from '../src/sim.ts';
 import { H, Sim, idle } from '../src/sim.ts';
 import { KG } from '../src/units.ts';
 import { groundAt } from '../src/world.ts';
+import { fresh } from './shelf.ts';
 import { RAPIER } from './util.ts';
 
 const WORLDS = [1, 2, 3, 7, 42, 77, 4242, 999999], trial = (id: string) => TRIALS.find(t => t.id === id)!;
@@ -46,15 +47,15 @@ test('every world has the ridge, beside a road and clear of everything that was 
 });
 test('it has the same shape in every world and joins the land round it without a step', () => {
   const look = (n: number) => { setWorld(n); const { y } = ridgeSite()!; return TRIALS.flatMap(({ start: s, goal: g }) => [[s.u, s.v], [(g.u0 + g.u1) / 2, (g.v0 + g.v1) / 2]]).map(([u, v]) => +(landAt(...fromRidge(u, v)) - y).toFixed(2)); }, first = look(1); for (const n of WORLDS) assert.deepEqual(look(n), first, `world ${n}`);
-  for (const n of WORLDS) { setWorld(n); for (let k = 0; k <= RIDGE.wide; k += 5) for (const [u, v] of [[k, 0], [k, RIDGE.deep], [0, k], [RIDGE.wide, k]]) if (v <= RIDGE.deep) { const a = landAt(...fromRidge(u - 1.2, v - 1.2)), b = landAt(...fromRidge(u + 1.2, v + 1.2)); assert.ok(Math.abs(a - b) < 4, `world ${n} at ${u}, ${v}`); } } setWorld(1);
+  for (const n of WORLDS) { setWorld(n); for (let k = 0; k <= RIDGE.wide; k += 5) for (const [u, v] of [[k, 0], [k, RIDGE.deep], [0, k], [RIDGE.wide, k]]) if (v <= RIDGE.deep) { const a = landAt(...fromRidge(u - 1.2, v - 1.2)), b = landAt(...fromRidge(u + 1.2, v + 1.2)); const own = Math.abs(planned().sample(...fromRidge(u - 1.2, v - 1.2), 2.5, false) - planned().sample(...fromRidge(u + 1.2, v + 1.2), 2.5, false)); /* there may be a rock just there */ assert.ok(Math.abs(a - b) < 4 + own, `world ${n} at ${u}, ${v}`); } } setWorld(1);
 });
 test('the ridge is found before anything else asks for the land, and only its own ground is changed', () => {
-  const look = (first: () => void) => { setWorld(2); setWorld(1); first(); let s = 0; for (let i = 0; i < 400; i++) { const x = ((i * 7919) % 9000) - 4500, z = ((i * 104729) % 9000) - 4500; s = (Math.imul(s, 31) + Math.round(sample(x, z, 2.5, false) * 1000)) | 0; } return s; }, a = look(() => {}); assert.equal(look(() => ridgeSite()), a); assert.equal(look(() => placesIn(-3000, -3000, 3000, 3000)), a); assert.equal(look(() => padsNow()), a);
+  const look = (first: () => void) => fresh(() => { setWorld(2); setWorld(1); first(); let s = 0; for (let i = 0; i < 400; i++) { const x = ((i * 7919) % 9000) - 4500, z = ((i * 104729) % 9000) - 4500; s = (Math.imul(s, 31) + Math.round(sample(x, z, 2.5, false) * 1000)) | 0; } return s; }), a = look(() => {}); assert.equal(look(() => ridgeSite()), a); assert.equal(look(() => placesIn(-3000, -3000, 3000, 3000)), a); assert.equal(look(() => padsNow()), a);
   for (let i = 0; i < 400; i++) { const x = ((i * 7919) % 9000) - 4500, z = ((i * 104729) % 9000) - 4500; sample(x, z, 2.5, false); if (onRidge(x, z) || Math.hypot(x, z) < 800 || Math.min(at_.road, at_.span) < 160) continue; assert.equal(at_.h, planned().sample(x, z, 2.5, false)); }
   const [x, z] = fromRidge(165, 70); assert.ok(placesIn(x - 50, z - 50, x + 50, z + 50).some(p => p.id === 'ridge')); const boards = ridgeBoards(landAt); assert.equal(boards.length, TRIALS.length + 3); assert.ok(boards.some(b => Math.hypot(b.x, b.z) < 130), 'a board where the road leaves the meadow');
 });
 test('the off-roader with two gearboxes and four tracks gets past none of them by holding W', () => {
-  for (const t of TRIALS) for (const shift of [0, 3]) { const s = out(saved('off-roader'), t.id); for (let i = 0; i < shift; i++) s.sim.shift(1); assert.equal(s.run(14, { drive: 1 }), null, `${t.name}, ${shift} gears up`); }
+  for (const t of TRIALS) for (const shift of [0, 3]) { const s = out(saved('off-roader'), t.id); for (let i = 0; i < shift; i++) s.sim.shift(1); const been: Spot[] = []; for (let k = 0; k < 14; k++) { been.push(s.pos()); if (k > 5 && Math.hypot(...been[k].map((x, i) => x - been[k - 3][i])) < 0.3) break; /* it has not moved for three seconds */ assert.equal(s.run(1, { drive: 1 }), null, `${t.name}, ${shift} gears up`); } }
 });
 test('each of them can be passed, light and with little power', () => {
   const pass = (b: Build, id: string, sec: number, input: Partial<Input> = { drive: 1 }, hook = false) => { const s = out(b, id), t = trial(id); if (hook) { const a = s.sim.works.toggle(null); assert.ok(Array.isArray(a) && a[0].end.what === 'post', 'U finds the post by itself'); } assert.notEqual(s.run(sec, input), null, `${t.name}: got to ${s.pos().map(q => q.toFixed(1))}`); return [s.kg <= t.light, s.hp <= t.gentle]; };

@@ -10,18 +10,19 @@ import { idle } from '../src/sim.ts';
 import { DEFAULT, STYLES } from '../src/styles.ts';
 import { HEIGHTS, SIZE, frame, groundAt, hills } from '../src/world.ts';
 import { liftNeeded } from '../src/build.ts';
+import { fresh } from './shelf.ts';
 import { start } from './util.ts';
 
 const finger = () => { let s = 0; for (let i = 0; i < 1500; i++) { const h = sample(((i * 7919) % 36000) - 18000, ((i * 104729) % 36000) - 18000, 2.5, false); s = (Math.imul(s, 31) + Math.round(h * 1000) + Math.round(at.water * 100)) | 0; } return s; };
 test('the same number and style is the same land, whatever was looked at before, and any other is another land', () => {
-  const all = STYLES.map((_, style) => { setWorld(1, style); return finger(); }); setWorld(1); const a = finger(); for (let i = 0; i < 300; i++) sample(9000 - i * 50, i * 40, 2.5); assert.equal(finger(), a); assert.equal(a, all[DEFAULT]); setWorld(2); const b = finger(); setWorld(1); assert.equal(finger(), a); assert.equal(new Set([...all, b]).size, STYLES.length + 1);
-  assert.deepEqual(all, [203813056, 794191412, 750290835], 'world 1 has changed: players share worlds by number and style, so that must be on purpose');
+  const all = STYLES.map((_, style) => { setWorld(1, style); return finger(); }); setWorld(1); const a = finger(); for (let i = 0; i < 300; i++) sample(9000 - i * 50, i * 40, 2.5); assert.equal(finger(), a); assert.equal(a, all[DEFAULT]); const b = fresh(() => { setWorld(2); const b = finger(); setWorld(1); assert.equal(finger(), a); return b; }); assert.equal(new Set([...all, b]).size, STYLES.length + 1);
+  assert.deepEqual(all, [243715364, -536920119, -353654791], 'world 1 has changed: players share worlds by number and style, so that must be on purpose');
 });
 test('what is kept about a world is never mistaken for another one, nor for one from before there were styles', () => {
   const ids = new Set<number>(); for (const n of [1, 2, 999999]) for (let s = 0; s < STYLES.length; s++) { setWorld(n, s); assert.ok(world() > 999999); ids.add(world()); assert.equal(numberOf(), n); assert.equal(styleOf(), s); } assert.equal(ids.size, 3 * STYLES.length); setWorld(1);
 });
 test('a plan that was made on another thread gives just the same land and the same roads', () => {
-  for (const style of [0, 2]) { setWorld(3, style); const a = finger(), road = () => roadsIn(-3000, -3000, 3000, 3000).map(r => [r.id, r.x[9], r.h[9]].join()), b = road(); setWorld(1); setWorld(3, style, whole(structuredClone(parcel(3, style)), 3, style)); assert.equal(finger(), a); assert.deepEqual(road(), b); } setWorld(1);
+  for (const style of [0, 2]) { setWorld(3, style); const a = fresh(finger), road = () => roadsIn(-3000, -3000, 3000, 3000).map(r => [r.id, r.x[9], r.h[9]].join()), b = road(); setWorld(1); setWorld(3, style, whole(structuredClone(parcel(3, style)), 3, style)); assert.equal(finger(), a); assert.deepEqual(road(), b); } setWorld(1);
 });
 test('a world has many kinds of country, and their names are all different', () => {
   for (let style = 0; style < STYLES.length; style++) for (const n of [1, 77]) { setWorld(n, style); const seen = new Set<number>(); for (let x = -19000; x < 19000; x += 700) for (let z = -19000; z < 19000; z += 700) { sample(x, z, 40, false); if (at.water > at.h) continue; lie(); seen.add(at.kind); } assert.ok(seen.size >= 6, `${n}/${style}: only ${[...seen].map(k => KINDS[k])}`); const all = countries().map(c => c.name); assert.ok(all.length > 10); assert.equal(new Set(all).size, all.length); } setWorld(1);

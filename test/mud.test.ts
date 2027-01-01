@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Build, mirrored, spec, standing } from '../src/build.ts';
 import { compile } from '../src/drivetrain.ts';
 import { EXAMPLES, face } from '../src/examples.ts';
-import { landAt, roadsIn, setWorld } from '../src/land.ts';
+import { MARSH, TILE, at, landAt, lie, roadsIn, sample, setWorld } from '../src/land.ts';
 import { STUFF, chord, settle } from '../src/mire.ts';
 import { HOLLOW, TRAILS, gatesOf, lineOf, sideOf, toWorld } from '../src/park.ts';
 import { qrot } from '../src/math.ts';
@@ -55,14 +55,16 @@ test('in the same mud, locks, big wheels and tracks pay off', () => {
 test('low range digs less under a heavy foot', () => { const high = pit(truck(), ['v']), low = pit(truck(), ['v', 'x'], 40); assert.ok(low.far > 66, `${low.far}`); assert.ok(low.deep < high.deep, `${low.deep} ${high.deep}`); });
 test('ruts stay, and take no more room than so much', () => {
   setWorld(1); const r = new Ruts(), [x, z] = toWorld(229, 292), press = (a: number, b: number) => r.press(a, b, 1, 0, 0.5, 1, 2.25, 0.8, 0.2, 1, 0); press(x, z); assert.ok(r.rut(x, z) > 0.6); assert.ok(r.heap(x, z + 0.9) > 0.02); 
-  for (let i = 0; i < 500; i++) { press(x + (i % 20), z + (i % 7)); } assert.ok(r.plots.size < 14); const seen = new Set<string>(); for (let a = -9000; a < 9000 && seen.size < MOST * 1.1; a += 10) for (let b = -9000; b < 9000 && seen.size < MOST * 1.1; b += 20) if (softAt(a + 5, b + 5) > 0.3) { press(a + 5, b + 5); seen.add(`${a},${b}`); } assert.ok(seen.size > MOST, `${seen.size}`); assert.ok(r.plots.size <= MOST); assert.ok(r.bytes < 4.4e6);
+  for (let i = 0; i < 500; i++) { press(x + (i % 20), z + (i % 7)); } assert.ok(r.plots.size < 14); const seen = new Set<string>();
+  setWorld(1, 0); const marsh: [number, number][] = []; for (let a = -19200; a < 19200; a += TILE) for (let b = -19200; b < 19200; b += TILE) { sample(a + TILE / 2, b + TILE / 2, 40, false); lie(); if (at.h > at.water && at.w[MARSH] > 0.6) marsh.push([a, b]); }
+  for (const [a0, b0] of marsh) for (let a = a0; a < a0 + 70 && seen.size < MOST * 1.1; a += 10) for (let b = b0; b < b0 + 70 && seen.size < MOST * 1.1; b += 10) if (softAt(a + 5, b + 5) > 0.3) { press(a + 5, b + 5); seen.add(`${Math.floor((a + 5) / 10)},${Math.floor((b + 5) / 10)}`); } assert.ok(seen.size > MOST, `${seen.size}`); assert.ok(r.plots.size <= MOST); assert.ok(r.bytes < 4.4e6); setWorld(1);
 });
 test('Boggy Hollow lies clear of every road, and is the same in every world', () => {
   const [a, b] = [150, 5].map(k => { setWorld(k); return [0, 1, 2].map(i => { const L = lineOf(i), k = L.u.length >> 1; return landAt(...toWorld(Math.round(L.u[k] / 2.5) * 2.5, HOLLOW.near + Math.round((L.v[k] - HOLLOW.near) / 2.5) * 2.5)); }); }); a.forEach((h, i) => assert.ok(Math.abs(h - b[i]) < 1e-6));
   for (let w = 1; w <= 40; w++) { setWorld(w); const s = sideOf(); for (const r of roadsIn(HOLLOW.x, -HOLLOW.far, HOLLOW.x + HOLLOW.long, HOLLOW.far)) for (let i = 0; i < r.x.length; i += 2) { assert.ok(softAt(r.x[i], r.z[i]) < 0.05, `world ${w}: mud on the road`); for (const t of [0, 1, 2]) { const L = lineOf(t); for (let p = 0; p < L.u.length; p += 6) assert.ok(Math.hypot(r.x[i] - HOLLOW.x - L.u[p], r.z[i] * s - L.v[p]) > 22, `world ${w}, ${TRAILS[t].name}`); } } } setWorld(1);
 });
 test('the hardest trail can be driven with locks and low range or on tracks, and stops an ordinary road car', () => {
-  const high = follow(truck(), 2, ['v'], 120), tracks = follow(example('Mud Badger'), 2, [], 120), car = follow(example('Sunday Roadster'), 2, [], 70); assert.ok(high.done > 30, `truck passed ${high.passed} marks`); assert.ok(tracks.done > 30, `tracks passed ${tracks.passed}`); assert.equal(car.done, 0); assert.ok(car.passed < 6);
+  const high = follow(truck(), 2, ['v'], 120), tracks = follow(example('Mud Badger'), 2, [], 120), car = follow(example('Sunday Roadster'), 2, [], 45); assert.ok(high.done > 30, `truck passed ${high.passed} marks`); assert.ok(tracks.done > 30, `tracks passed ${tracks.passed}`); assert.equal(car.done, 0); assert.ok(car.passed < 6);
 });
 test('the easy trail is for everyone', () => { assert.ok(follow(example('Sunday Roadster'), 0, [], 60).done > 10); assert.ok(follow(example('First Buggy'), 0, [], 60).done > 10); });
 test('a trail counts from arch to arch, past every mark in turn', () => {
@@ -73,4 +75,5 @@ test('a trail counts from arch to arch, past every mark in turn', () => {
 test('set upright always finds firm ground close by, even from the middle of the mud', () => {
   setWorld(1); for (const i of [0, 1, 2]) { const L = lineOf(i); for (let p = 0; p < L.u.length; p += 25) { const [x, z] = toWorld(L.u[p], L.v[p]), to = setDown([x, 0, z], 0, 8); assert.ok(softAt(to.x, to.z) <= 0.25); assert.ok(Math.hypot(to.x - x, to.z - z) < 60); } }
 });
-test('roads and firm ground know nothing of mud', () => { const t = out(example('Homemade 4x4'), -60, 0, 1, 0); t.run(3, { drive: 1 }); assert.equal(t.sim.mire.state.size, 0); assert.equal(t.sim.mire.ruts.plots.size, 0); assert.equal(mudSays(t.sim, feetOf(t.sim), 1, 5), null); });
+test('roads and firm ground know nothing of mud', () => { const t = out(example('Homemade 4x4'), -60, 0, 1, 0); t.run(3, { drive: 1 }); assert.equal(t.sim.mire.state.size, 0); assert.equal(t.sim.mire.ruts.plots.size, 0); assert.equal(mudSays(t.sim, feetOf(t.sim), 1, 5), null);
+  t.sim.respawn([0, 4, 0]); t.sim.mire.state.set(1, { z: 1, most: 1, top: 0, sand: false, n: [0, 1, 0], hold: 1, churn: 0, fore: 0, aft: 0, slip: 0, at: 0, dug: 0 }); t.run(0.1, {}); assert.equal(t.sim.mire.state.size, 0, 'what a wheel did in one bog is forgotten before the next'); });

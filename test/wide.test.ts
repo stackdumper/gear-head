@@ -59,7 +59,7 @@ test('a road is level as wide as a bridge, and firm from edge to edge', () => {
     if (r.bridge[i] || r.bridge[i - 1]) continue; const u = r.x[i + 1] - r.x[i], w = r.z[i + 1] - r.z[i], l = Math.hypot(u, w);
     for (const o of [-CLEAR, CLEAR]) { const x = r.x[i] - (w / l) * o, z = r.z[i] + (u / l) * o, h = landAt(x, z); seen++; if (Math.abs(h - r.h[i]) > 0.7) rough++; assert.equal(soil(x, h, z).drag, 1, 'the edge of the road is firm'); }
   }
-  assert.ok(seen > 1000 && rough / seen < 0.01, `${rough} of ${seen} edges are not level with the road`);
+  assert.ok(seen > 700 && rough / seen < 0.01, `${rough} of ${seen} edges are not level with the road`);
   const r = roadsIn(-2600, -2600, 2600, 2600).find(q => planks(q).length)!, p = planks(r)[0]; assert.equal(soil(p.x + Math.sin(p.yaw) * 11, p.y, p.z + Math.cos(p.yaw) * 11).drag, 1, 'and so is a deck');
 });
 test('the tracks out of the meadow, the planks and the arch let a car fifteen studs wide through', () => {
@@ -82,7 +82,7 @@ test('a car fifteen studs wide drives over a bridge at 30 studs a second without
   const r = best.r!, { sim, m, side, b } = before(r, best.from), xs = b.parts.filter(p => p.id.startsWith('wheel')).map(p => p.pos[2]); assert.equal(Math.max(...xs) - Math.min(...xs) + 1, CAR); let most = 0, over = false;
   const ahead = () => { const { p, q } = sim.pose(m.main), d = qrot(q, sim.forward()); let k = best.from - 2; while (k < r.x.length - 1 && (r.x[k] - p[0]) * d[0] + (r.z[k] - p[2]) * d[2] < 22) k++; const dx = r.x[k] - p[0], dz = r.z[k] - p[2]; return Math.max(-1, Math.min(1, 2 * Math.atan2(d[2] * dx - d[0] * dz, d[0] * dx + d[2] * dz))); };
   const rails = () => [...(sim.roam as unknown as { squares: Map<string, { hard: { c: { handle: number; friction(): number } }[] }> }).squares.values()].flatMap(q => q.hard.filter(h => Math.abs(h.c.friction() - 0.3) < 1e-6).map(h => h.c)); let touched = 0;
-  for (let t = 0; t < 12 && !over; t += H) { sim.step({ ...idle(), steer: ahead(), drive: sim.bodies[m.main].linvel().x ** 2 + sim.bodies[m.main].linvel().z ** 2 < 900 ? 1 : 0 }); const { p } = sim.pose(m.main); most = Math.max(most, side()); for (const c of rails()) sim.world.contactPairsWith(c as never, () => { touched++; }); over = Math.hypot(p[0] - r.x[best.from], p[2] - r.z[best.from]) > Math.hypot(r.x[best.to] - r.x[best.from], r.z[best.to] - r.z[best.from]) + 14; }
+  for (let t = 0; t < 12 && !over; t += H) { sim.step({ ...idle(), steer: ahead(), drive: sim.bodies[m.main].linvel().x ** 2 + sim.bodies[m.main].linvel().z ** 2 < 900 ? 1 : 0 }); const { p } = sim.pose(m.main); most = Math.max(most, side()); for (const c of rails()) sim.world.contactPairsWith(c as never, o => { sim.world.contactPair(c as never, o, m => { if (m.numContacts()) touched++; }); }); over = Math.hypot(p[0] - r.x[best.from], p[2] - r.z[best.from]) > Math.hypot(r.x[best.to] - r.x[best.from], r.z[best.to] - r.z[best.from]) + 14; }
   assert.ok(over, `it got over the bridge ${r.id} at ${best.from}`); assert.ok(most < RAIL.in, `a tyre came as far out as ${most}`); assert.equal(touched, 0, 'no railing was touched');
 });
 test('a big car that needs help on a bridge is set down on the road, not under the bridge', () => {

@@ -79,7 +79,7 @@ test('fighter plane: takes off on the throttle alone, and lands itself when you 
 });
 test('fighter plane dives with F, pulls out again, and flies on level with nothing but the throttle', () => {
   const s = start('Mallard Mk I'); s.run(9, { drive: 1, a: 1 }); s.run(1.2, { drive: 1, a: -1 }); assert.ok(seen(s).climb < -0.1, `nose ${seen(s).climb}`);
-  s.run(3, { drive: 1, a: 1 }); s.run(6, { drive: 1 }); const h = s.main().p[1], way = seen(s).heading; let low = 99, high = 0; s.run(25, { drive: 1 }, () => { const y = s.main().p[1] - h; low = Math.min(low, y); high = Math.max(high, y); });
+  s.run(3, { drive: 1, a: 1 }); for (const q of s.sim.bodies) { const t = q.translation(); q.setTranslation({ x: t.x, y: t.y + 400, z: t.z }, true); } /* over the hills */ s.run(6, { drive: 1 }); const h = s.main().p[1], way = seen(s).heading; let low = 99, high = 0; s.run(25, { drive: 1 }, () => { const y = s.main().p[1] - h; low = Math.min(low, y); high = Math.max(high, y); });
   assert.ok(low > -12 && high < 25, `between ${low} and ${high}`); assert.ok(Math.abs(wrap(seen(s).heading - way)) < 0.3 && seen(s).up > 0.95, 'straight on');
 });
 test('race car: the fastest thing on wheels, and it keeps them on the ground', () => {

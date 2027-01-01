@@ -76,10 +76,14 @@ export const EXITS: { pts: [number, number][]; h: number[]; /** half as wide as 
   const pts: [number, number][] = []; for (let i = 0; i < line.length - 1; i++) for (let k = 0; k < 8; k++) { const t = k / 8; pts.push([lerp(line[i][0], line[i + 1][0], t), lerp(line[i][1], line[i + 1][1], t)]); } pts.push(line.at(-1)!);
   const raw = pts.map(p => hills(...p)), from = roadAt(...pts[0]).h; return { pts, half: raw.map((_, i) => lerp(4, ROAD_HALF, smooth(0, 9, i))), h: raw.map((_, i) => { let s = 0; for (let k = -7; k <= 7; k++) s += raw[Math.min(raw.length - 1, Math.max(0, i + k))]; return lerp(from, s / 15, smooth(0, 9, i)); }) };
 });
+/** The same as numbers for each piece: where it starts, which way it goes and the square of its length; and the box round all of it. */
+const LEGS = EXITS.map(({ pts }) => { const s = new Float64Array((pts.length - 1) * 5), xs = pts.map(p => p[0]), zs = pts.map(p => p[1]); for (let i = 0; i < pts.length - 1; i++) { const [a, b] = pts[i], u = pts[i + 1][0] - a, w = pts[i + 1][1] - b; s.set([a, b, u, w, u * u + w * w], i * 5); } return { s, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }; });
 /** The nearest of those tracks: how far off, and how high it runs and how wide it is there. */
 export function exitAt(x: number, z: number) {
-  let best = 1e9, h = 0, half = 4; for (const e of EXITS) for (let i = 0; i < e.pts.length - 1; i++) {
-    const [a, b] = e.pts[i], u = e.pts[i + 1][0] - a, w = e.pts[i + 1][1] - b, t = Math.max(0, Math.min(1, ((x - a) * u + (z - b) * w) / (u * u + w * w))), p = a + u * t - x, q = b + w * t - z, d = p * p + q * q; if (d < best) { best = d; h = lerp(e.h[i], e.h[i + 1], t); half = lerp(e.half[i], e.half[i + 1], t); } }
+  let best = 1e9, h = 0, half = 4; for (let n = 0; n < LEGS.length; n++) {
+    const { s, x0, x1, z0, z1 } = LEGS[n], dx = x < x0 ? x0 - x : x > x1 ? x - x1 : 0, dz = z < z0 ? z0 - z : z > z1 ? z - z1 : 0; if ((dx * dx + dz * dz) * 0.999 > best) continue; // none of it can be nearer
+    for (let o = 0, i = 0; o < s.length; o += 5, i++) {
+      const a = s[o], b = s[o + 1], u = s[o + 2], w = s[o + 3], t = Math.max(0, Math.min(1, ((x - a) * u + (z - b) * w) / s[o + 4])), p = a + u * t - x, q = b + w * t - z, d = p * p + q * q; if (d < best) { const e = EXITS[n]; best = d; h = lerp(e.h[i], e.h[i + 1], t); half = lerp(e.half[i], e.half[i + 1], t); } } }
   return { d: Math.sqrt(best), h, half };
 }
 const grid = new Float32Array((CELLS + 1) ** 2);

@@ -109,6 +109,8 @@ const LINK_FIX = 0.4;
 const SCUFF = 0.5;
 /** Broad wheels: radians from one feeler to the next. */
 const STRIDE = 0.2;
+/** The spokes along which a narrow tyre feels for the ground. */
+const SPOKES = Array.from({ length: 11 }, (_, i) => (i - 5) * 0.37), COS = SPOKES.map(Math.cos), SIN = SPOKES.map(Math.sin);
 
 /** How much turning force a differential passes across by friction. Little enough that a wheel on ice still needs the lock. */
 const DIFF_GRIP = 24;
@@ -302,12 +304,12 @@ export class Sim {
   private beat = 0; private astray: { x: number; z: number }[] = [];
   protected travel() {
     const b = this.bodies[this.m!.main], t = b.translation(), v = b.linvel(); let p: V3 = [t.x, t.y, t.z]; const moved = this.roam.recentre(p);
-    const loose = this.props.flatMap(({ body }) => body ?? []), all = () => { const out: RAPIER_NS.RigidBody[] = []; this.world.bodies.forEach(q => { if (q.isDynamic()) out.push(q); }); return out; }; // whatever else may lie about out here comes along too
+    const all = () => { const out: RAPIER_NS.RigidBody[] = []; this.world.bodies.forEach(q => { if (q.isDynamic()) out.push(q); }); return out; }; // whatever else may lie about out here comes along too
     if (moved) {
-      const [x, z] = moved, mine = new Set([...this.bodies, ...this.grip.holds.map(h => h.body), ...this.works.bodies()].map(q => q.handle)), far = new Set(loose.map(q => q.handle));
+      const [x, z] = moved, mine = new Set([...this.bodies, ...this.grip.holds.map(h => h.body), ...this.works.bodies()].map(q => q.handle)), far = new Set(this.props.flatMap(({ body }) => (body ? [body.handle] : [])));
       for (const q of all()) { const a = q.translation(), near = Math.hypot(a.x - p[0], a.z - p[2]) < 300; if (near || mine.has(q.handle)) q.setTranslation({ x: a.x + x, y: a.y, z: a.z + z }, true); else if (!far.has(q.handle) && Math.hypot(a.x, a.z) > 1500) q.setTranslation({ x: a.x + x, y: a.y, z: a.z + z }, false); }
       this.props.forEach(({ def, body }, i) => { const a = body?.translation(); if (a && !this.grip.holding(i) && Math.hypot(a.x - p[0] - x, a.z - p[2] - z) >= 300 && Math.hypot(a.x, a.z) > 1500) this.moveProp(i, def.pos); });
-      this.shiftLoads(x, z); for (const w of this.wheels) if (w.spot) w.spot = [w.spot[0] + x, w.spot[1], w.spot[2] + z]; p = [p[0] + x, p[1], p[2] + z]; this.breaks.shift(x, z); this.works.shift(x, z); this.world.propagateModifiedBodyPositionsToColliders(); this.guns.recentred(x, z); this.onRecentre?.(x, z);
+      this.slept = []; this.shiftLoads(x, z); for (const w of this.wheels) if (w.spot) w.spot = [w.spot[0] + x, w.spot[1], w.spot[2] + z]; p = [p[0] + x, p[1], p[2] + z]; this.breaks.shift(x, z); this.works.shift(x, z); this.world.propagateModifiedBodyPositionsToColliders(); this.guns.recentred(x, z); this.onRecentre?.(x, z);
     }
     if (this.beat++ % 30 === 0) this.astray = all().flatMap(q => { const a = q.translation(); return Math.max(Math.abs(a.x), Math.abs(a.z)) > SIZE / 2 - 4 && Math.hypot(a.x - p[0], a.z - p[2]) < 400 && !this.bodies.includes(q) ? [a] : []; }).concat(this.scattered());
     this.roam.follow(p, v.x, v.z, [...this.guns.ahead(), ...this.astray, ...this.ahead]);
@@ -396,7 +398,11 @@ export class Sim {
     if (def.bends || m.floats.some(f => f.parts.includes(p))) c.setCollisionGroups(0); // they move on their own, so they only add weight here
   }
 
-  snapshot() { this.prev = this.bodies.map(b => pose(b)); this.propPrev = this.props.map(p => (p.body ? pose(p.body) : null)); }
+  snapshot() {
+    this.prev = this.bodies.map(b => pose(b)); const { props, propPrev } = this;
+    for (let i = 0; i < props.length; i++) { const { body } = props[i]; if (!body) { propPrev[i] = null; continue; } const sleeps = body.isSleeping(); if (!sleeps || !this.slept[i] || !propPrev[i]) propPrev[i] = pose(body); this.slept[i] = sleeps; } // what sleeps lies where it lay
+  }
+  /** which props were asleep in the last step already */ private slept: boolean[] = [];
   pose(i: number) { return pose(this.bodies[i]); }
 
   /** Up or down a gear. False when there is none, or when that would not be wise: then `shifter.why` says so. */
@@ -435,7 +441,7 @@ export class Sim {
     const world = (s: BodyState, l: V3) => add(s.p, qrot(s.q, l));
     const rows: Row[] = [];
     const row = (a: number, la: V3, aa: V3, b: number, lb: V3, ab: V3, node: number, coef: number, o: Partial<Row>): Row => {
-      const J = node >= 0 && coef ? D.N[node].map(x => x * coef) : null, W = J ? D.respond(node).map(x => x * coef) : null;
+      const J = node >= 0 && coef ? scaled(D.N[node], coef) : null, W = J ? scaled(D.respond(node), coef) : null;
       const ia = a >= 0 ? turn(S[a], aa) : ZERO, ib = b >= 0 ? turn(S[b], ab) : ZERO;
       let k = o.gamma ?? 0;
       if (a >= 0) k += S[a].im * dot(la, la) + dot(aa, ia);
@@ -802,10 +808,10 @@ export class Sim {
       return { n, pen: w.r - h.timeOfImpact, body: b?.isDynamic() ? b : null };
     };
     if (w.planes) this.broad(c, axis, w, d0, d1, top, hits); else for (let i = -5; i <= 5; i++) {
-      const a = i * 0.37, h = cast(add(mul(d0, Math.cos(a)), mul(d1, Math.sin(a))));
+      const C = COS[i + 5], s = SIN[i + 5], h = cast([d0[0] * C + d1[0] * s, d0[1] * C + d1[1] * s, d0[2] * C + d1[2] * s]);
       if (!h) continue;
       // Push back along the spoke, not the face normal, so tyres roll over edges.
-      const spoke = add(mul(d0, -Math.cos(a)), mul(d1, -Math.sin(a)));
+      const spoke: V3 = [d0[0] * -C + d1[0] * -s, d0[1] * -C + d1[1] * -s, d0[2] * -C + d1[2] * -s];
       if (dot(h.n, spoke) < 0.25) continue;
       const inPlane = sub(h.n, mul(axis, dot(h.n, axis))), square = len(inPlane) > 0.3 ? cast(mul(norm(inPlane), -1)) : null;
       const best = square && square.pen >= h.pen - 1e-3 ? { ...square, n: norm(inPlane) } : { ...h, n: spoke };
@@ -831,6 +837,7 @@ export class Sim {
   }
 }
 
+const scaled = (l: readonly number[], k: number) => { const n = l.length, out: number[] = new Array(n); for (let i = 0; i < n; i++) out[i] = l[i] * k; return out; };
 /** `v` and so much of `d`, in place. */
 const shove = (v: V3, d: V3, k: number) => { v[0] += d[0] * k; v[1] += d[1] * k; v[2] += d[2] * k; };
 /** The rows are gone through two dozen times in every step, so what does not change meanwhile is laid out in one line first. */

@@ -11,7 +11,7 @@ import { PARTS, orientations } from '../src/parts.ts';
 import { proposeKit } from '../src/kits.ts';
 import { pick, propose } from '../src/placement.ts';
 import { Sim, idle } from '../src/sim.ts';
-import { RAPIER } from './util.ts';
+import { RAPIER, quickest } from './util.ts';
 
 const load = (name: string) => { const b = new Build(); b.load(EXAMPLES.find(e => e.name === name)!.json()); return b; };
 const at = (id: string, x: number, y: number, z: number, dir = 'x', o: Partial<PartSpec> = {}) => spec(id, [x, y, z], face(dir), o);
@@ -142,7 +142,7 @@ test('a car with a T-box drives forwards on Auto, both wheels the same way round
 
 test('carrying 300 parts takes little time for each move of the mouse', () => {
   const b = new Build(), list: PartSpec[] = []; for (let x = -12; x <= 12; x += 2) for (let y = 0; y < 12; y++) for (const z of [-2, 1]) list.push(at(y % 3 ? 'beam' : 'emotor', x, y, z, 'x', y % 3 ? { n: 1 } : {})); b.rework(new Map(), list); assert.ok(b.parts.length >= 300);
-  const c = new Carry(b, gather(b, uids(b, p => p.pos[2] > 0), false), 0), t0 = performance.now(); for (let i = 0; i < 40; i++) c.try([0, i % 5, 1 + (i % 4)]); const each = (performance.now() - t0) / 40; assert.ok(each < 25, `${each} ms`);
+  const c = new Carry(b, gather(b, uids(b, p => p.pos[2] > 0), false), 0), each = quickest(4, 10, i => c.try([0, i % 5, 1 + (i % 4)])); assert.ok(each < 25, `${each} ms`);
 });
 test('a tall rocket fits on the bench, and is the same after saving and loading', () => {
   const b = new Build(); b.place([at('beam', 0, 0, 0, 'y', { n: 15 })]); for (let y = 15; y + 15 <= BOUNDS.y; y += 15) { const p = at('beam', 0, y, 0, 'y', { n: 15 }); assert.equal(b.blocked(p), null, String(y)); b.place([p]); }

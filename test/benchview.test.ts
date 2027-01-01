@@ -32,9 +32,9 @@ test('a close-up has the part in the middle and all of it in the picture', () =>
 test('the camera is never inside a part, nor under the deck unless it looks up, from any side, at any height, however close', () => {
   const free = (p: V3, all: ReturnType<typeof boxes>) => all.every(([lo, hi]) => p.some((c, i) => c < lo[i] - 0.45 || c > hi[i] + 0.45)); let pushed = 0;
   for (const e of EXAMPLES) {
-    const b = new Build(); b.load(e.json()); const all = b.parts.flatMap(boxes), rise = liftNeeded(b.parts);
+    const b = new Build(); b.load(e.json()); const all = b.parts.flatMap(boxes), rise = liftNeeded(b.parts), o = new Outside();
     for (let y = LOW; y <= HIGH; y += 3) for (let yaw = 0; yaw < 6.2; yaw += 0.7) for (const pitch of [-1.5, -0.9, -0.12, 0, 0.3, 1.5]) for (const dist of [NEAR, 12]) {
-      const o = new Outside(), at = () => ({ x: Math.cos(yaw) * Math.cos(pitch) * dist, y: y + Math.sin(pitch) * dist, z: Math.sin(yaw) * Math.cos(pitch) * dist }); let c = at(); for (let i = 0; i < 90; i++) { c = at(); o.update(c, { yaw, pitch, dist }, 1 / 60, b, rise); }
+      const at = () => ({ x: Math.cos(yaw) * Math.cos(pitch) * dist, y: y + Math.sin(pitch) * dist, z: Math.sin(yaw) * Math.cos(pitch) * dist }); let c = at(); for (let i = 0; i < 90; i++) { const was = c; c = at(); o.update(c, { yaw, pitch, dist }, 1 / 60, b, rise); if (i && Math.abs(c.x - was.x) + Math.abs(c.y - was.y) + Math.abs(c.z - was.z) < 1e-7) break; } // until it has come to rest
       if (Math.hypot(c.x - at().x, c.z - at().z) > 0.1) pushed++; assert.ok((pitch < 0 || c.y >= 0.69) && free([c.x, c.y - rise - 0.5, c.z], all), `${e.name}, ${y} ${yaw} ${pitch} ${dist}: ${JSON.stringify(c)}`);
     }
   }

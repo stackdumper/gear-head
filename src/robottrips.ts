@@ -98,23 +98,25 @@ const LOVES: Record<Errand, number> = { race: 0.28, haul: 0.22, patrol: 0.4, wan
 const RESTS: Record<Errand, [number, number]> = { race: [4, 10], haul: [14, 26], patrol: [6, 16], wander: [8, 22] };
 
 /** How steep a slope may be for all of them. */
-const mostOf = (c: Crew) => Math.min(...c.plans.map(p => ((KINDS[p.kind] as Kind).manner.tall || p.kind === 'doorstop' ? 0.26 : (KINDS[p.kind] as Kind).flies ? 0.9 : 0.46)));
+const mostOf = (c: Crew) => Math.min(...c.plans.map(p => ((KINDS[p.kind] as Kind).manner.tall || p.kind === 'doorstop' ? 0.26 : (KINDS[p.kind] as Kind).flies ? 0.9 : 0.4)));
 /** And how much room they need to each side. */
 const halfOf = (c: Crew) => Math.max(...c.plans.map(p => ((KINDS[p.kind] as Kind).flies ? 7 : wideOf(p.kind) + (p.kind === 'haulier' ? 1.5 : 0))));
 /** A round shorter than this is no journey. */
 const SHORT = 300;
+/** Does it stay out of the villages and other places, other than on a road? */
+const clear = (t: Trip, c: Crew) => placesIn(c.x - 1500, c.z - 1500, c.x + 1500, c.z + 1500).every(p => { let n = 0; for (let k = 0; k < t.x.length; k++) if (t.way[k] !== 2 && Math.hypot(t.x[k] - p.x, t.z[k] - p.z) < p.r) n++; return n < 2; });
 export function* laid(c: Crew): Generator<void, Trip | null> {
   const [i, j] = c.id.split(',').map(Number); yield* gathering(c, s => luck(i, j, s));
-  let best: Trip | null = null; for (let go = 0; go < 3; go++) { const t = yield* attempt(c, go); if (t && t.long > SHORT && t.time > 20 && (!best || t.tight < best.tight)) best = t; if (best && best.tight < 0.06) break; } return best && best.tight < 0.15 ? best : null; // in a thick wood they look for another way, and if there is none they stay at home
+  let best: Trip | null = null; for (let go = 0; go < (best ? 3 : 7); go++) { const t = yield* attempt(c, go); if (t && t.long > SHORT && t.time > 20 && clear(t, c) && (!best || t.tight < best.tight)) best = t; if (best && best.tight < 0.06) break; } return best && best.tight < 0.15 ? best : null; // in a thick wood they look for another way, and if there is none they stay at home
 }
 function* attempt(c: Crew, go: number): Generator<void, Trip | null> {
-  const [i, j] = c.id.split(',').map(Number), [near, far] = REACH[c.errand], loves = LOVES[c.errand], most = mostOf(c), begin = (luck(i, j, 9) + go * 0.37) * 6.28, way = luck(i, j, 10) < 0.5 ? 1 : -1, marks: [number, number][] = []; let round: Node[] = [];
+  const [i, j] = c.id.split(',').map(Number), [near, far] = REACH[c.errand], loves = go > 2 ? Math.min(0.3, LOVES[c.errand]) : LOVES[c.errand], most = mostOf(c), begin = (luck(i, j, 9) + go * 0.37) * 6.28, way = luck(i, j, 10) < 0.5 ? 1 : -1, marks: [number, number][] = []; let round: Node[] = [];
   // Roads, places and tracks round here are made when somebody first asks for them. One at a time, please.
   for (const p of c.plans) for (const look of [p.look, 0]) while (!assemble({ kind: p.kind, look }, 2)) yield; const woody = 9 * (halfOf(c) / 4.5) ** 2; for (let k = 0; k < 40 && prepare(c.x, c.z, 1500); k++) yield; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const u = Math.round(c.x / REGION) + a, w = Math.round(c.z / REGION) + b; const p = placeOfRegion(u, w); yield; if (p) bywayOf(p); yield; }
   const level = (x: number, z: number) => { const h = high(x, z, 6, false); return h > at.water + 2.5 && fromHome(x, z) > SHY + 70 && Math.abs(high(x + 8, z, 6, false) - h) < 2.5 && Math.abs(high(x, z + 8, 6, false) - h) < 2.5; };
   // Whoever likes roads begins with places on one, if there is one within reach.
-  const roads = { race: 4, haul: 4, patrol: 2, wander: 0 }[c.errand]; if (roads) { const R = far * 1.35, all: [number, number][] = []; for (const r of roadsIn(c.x - R, c.z - R, c.x + R, c.z + R)) for (let k = r.lead + 12; k < r.x.length - 2; k += 6) { if (full(0.3)) yield; if (!r.bridge[k] && !r.bridge[k - 1] && Math.hypot(r.x[k] - c.x, r.z[k] - c.z) < R && fromHome(r.x[k], r.z[k]) > SHY + 70) all.push([r.x[k], r.z[k]]); }
-    for (let k = 0; k < 12 && marks.length < roads && all.length; k++) { const q = all[Math.floor(luck(i, j + k, 12 + go * 50) * all.length)]; if (!marks.length || Math.hypot(q[0] - marks[0][0], q[1] - marks[0][1]) > near) marks.push(q); } }
+  const roads = { race: 4, haul: 4, patrol: 2, wander: 0 }[c.errand] || (go > 2 ? 3 : 0); /* among steep hills even a wanderer keeps to them */ if (roads) { const R = far * 1.35, all: [number, number][] = []; for (const r of roadsIn(c.x - R, c.z - R, c.x + R, c.z + R)) for (let k = r.lead + 12; k < r.x.length - 2; k += 6) { if (full(0.3)) yield; if (!r.bridge[k] && !r.bridge[k - 1] && Math.hypot(r.x[k] - c.x, r.z[k] - c.z) < R && fromHome(r.x[k], r.z[k]) > SHY + 70) all.push([r.x[k], r.z[k]]); }
+    const shy = go > 2 ? placesIn(c.x - R, c.z - R, c.x + R, c.z + R) : []; for (let k = 0; k < 12 && marks.length < roads && all.length; k++) { const q = all[Math.floor(luck(i, j + k, 12 + go * 50) * all.length)]; if (shy.some(p => Math.hypot(p.x - q[0], p.z - q[1]) < p.r + 60)) continue; if (!marks.length || Math.hypot(q[0] - marks[0][0], q[1] - marks[0][1]) > near) marks.push(q); } }
   for (let k = 0; k < 14 && marks.length < 4; k++) { const a = begin + way * (marks.length * 1.7 + k * 0.13), r = near * 0.4 + (far - near * 0.4) * luck(i + k, j, 11 + go * 50), x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r; if (level(x, z) && (k > 9 && go > 1 || (high(x, z, 6, false), lie(), thick()) * woody < 3)) marks.push([x, z]); if (full(3)) yield; } // rather where it is open
   const stops: number[] = []; if (marks.length < 2) return null; const first = marks[0]; let [x, z] = first;
   const join = (leg: Node[]) => { stops.push(round.length); round = [...round, ...(round.length ? leg.slice(1) : leg)]; };

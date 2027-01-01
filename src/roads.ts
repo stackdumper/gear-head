@@ -16,7 +16,7 @@ export interface Road {
   /** the piece that comes after this one */ next: Road | null; /** the road itself, for one that is only the same again a trip round further on, and how far that is */ root: Road; dx: number; dz: number; copies?: Map<string, Road>;
 }
 /** Roads are level a little further out than the railings of a bridge stand, so that both ends of a bridge lie on firm ground. */
-const BIN = 128, BESIDE = 75, WIDE = CLEAR + 1, PAST = 6.5, BLOCK = 600, MARGIN = 420, /** steepest that a road ever is */ STEEP = 0.15, /** this much over the land it goes on a bridge */ GAP = 11, PIECE = 130, /** the widest dry dip with a bridge over it, in steps */ DIP = 15;
+const BIN = 128, BESIDE = 75, WIDE = CLEAR + 1, PAST = 6.5, BLOCK = 600, MARGIN = 420, /** steepest that a road ever is */ STEEP = 0.15, /** this much over the land it goes on a bridge */ GAP = 11, PIECE = 130, /** the widest dry dip with a bridge over it, in steps */ DIP = 15, /** and the widest gorge, and how deep that has to be */ CHASM = 32, DEEP = 30;
 interface Whole { n: number; way: Way; box: number[]; pieces: Road[] | null }
 let net: Lanes = { stops: [], villages: [], ways: [], apart: 0 }, lie: (x: number, z: number, cell: number) => number = () => 0, water = () => -8, wholes: Whole[] = [];
 const near = new Map<number, Whole[]>(), ready = new Set<number>(), bins = new Map<number, { road: Road; n: number; a: number; b: number }[]>(), high = new Map<number, number>(); let block = -1;
@@ -62,18 +62,20 @@ function survey(w: Whole): Road {
   // How high it runs. Over water there has to be room under the bridge, and beside it the road stays dry.
   const many = X.length, x = Float64Array.from(X), z = Float64Array.from(Z), h = new Float64Array(many), land = new Float64Array(many), bridge = new Uint8Array(many), wet = new Uint8Array(many), low0 = new Float64Array(many), step = RUN / STEPS * 0.97; let most = STEEP * step;
   for (let i = 0; i < many; i++) { land[i] = lie(onto(x[i]), onto(z[i]), 6); const w = water(), dry = w < land[i]; wet[i] = dry ? 0 : 1; low0[i] = dry ? Math.min(w + 2, land[i] + 2) : w + 5; if (i < many - 1 && i >= lead) { const y = lie(onto((x[i] + x[i + 1]) / 2), onto((z[i] + z[i + 1]) / 2), 6), v = water(); if (v > y) { wet[i] |= 2; low0[i] = Math.max(low0[i], v + 5); } } h[i] = Math.max(land[i], low0[i]); }
-  let longDry = false; const ease0 = h.slice(), bridges = () => {
+  let longDry = false; const chasm = new Uint8Array(many); const ease0 = h.slice(), bridges = () => {
   // Cut through the bumps and fill the dips until nowhere is too steep, then round it off.
   const slack = (v: Float64Array, s: 1 | -1) => { for (let i = 1; i < many; i++) v[i] = s > 0 ? Math.max(v[i], v[i - 1] - most) : Math.min(v[i], v[i - 1] + most); for (let i = many - 2; i >= 0; i--) v[i] = s > 0 ? Math.max(v[i], v[i + 1] - most) : Math.min(v[i], v[i + 1] + most); return v; };
   const up = slack(ease0.slice(), 1), low = slack(ease0.slice(), -1), floor = slack(low0.slice(), 1), soft = new Float64Array(many), fill = new Float64Array(many).fill(0.4), start = heightOf(from), end = heightOf(to), flat = new Float64Array(many); for (let i = 0; i < many; i++) { let s = 0; for (let k = -6; k <= 6; k++) { const q = clamp(i + k, 0, many - 1); s += up[q] * 0.4 + low[q] * 0.6; } soft[i] = Math.max(s / 13, floor[i]); }
+  // Over a gorge it goes from rim to rim.
+  chasm.fill(0); for (let i = lead + 6; i < many - 6; i++) { let k = i, most = 0; while (k < many && up[k] - land[k] > GAP) { most = Math.max(most, up[k] - land[k]); k++; } if (k > i && k - i <= CHASM && k < many - 6 && most > DEEP) for (let q = i - 5; q < k + 5; q++) { fill[q] = 1; chasm[q] = 1; } if (k > i) i = k; }
   // A bridge over a narrow dip is fine, but into a wide dry valley the road goes down.
-  for (let i = 0; i < many; i++) { let k = i, sea = 0; while (k < many && soft[k] - land[k] > GAP - 2) sea += wet[k++] ? 1 : 0; if (k - i > DIP && sea < (k - i) / 3) for (let q = Math.max(0, i - 8); q < Math.min(many, k + 8); q++) fill[q] = 0; if (k > i) i = k; }
+  for (let i = 0; i < many; i++) { let k = i, sea = 0; while (k < many && soft[k] - land[k] > GAP - 2) sea += wet[k++] ? 1 : 0; if (k - i > DIP && sea < (k - i) / 3 && !chasm[i]) for (let q = Math.max(0, i - 8); q < Math.min(many, k + 8); q++) fill[q] = 0; if (k > i) i = k; }
   for (let i = 0; i < many; i++) { let s = 0; for (let k = -6; k <= 6; k++) { const q = clamp(i + k, 0, many - 1); s += low[q] + (up[q] - low[q]) * fill[q]; } soft[i] = s / 13; } { const a = slack(soft.slice(), 1), b = slack(soft.slice(), -1); for (let i = 0; i < many; i++) soft[i] = Math.max((a[i] + b[i]) / 2, floor[i]); }
   for (let i = 0; i < many; i++) { const a = most * Math.max(0, i - lead), c = most * (many - 1 - i); flat[i] = exit && i <= lead ? exit.h[i] : Math.max(clamp(clamp(soft[i], start - a, start + a), end - c, end + c), i > lead + 1 && i < many - 2 ? floor[i] : -1e9); }
   for (let i = 0; i < many; i++) { const r = Math.min(3, i <= lead ? 0 : i - lead, many - 1 - i); let s = 0; for (let k = -r; k <= r; k++) s += flat[i + k]; h[i] = s / (2 * r + 1); }
   bridge.fill(0); for (let i = lead + 3; i < many - 4; i++) if (wet[i] || wet[i + 1] || (wet[i - 1] & 2) || Math.max(h[i] - land[i], h[i + 1] - land[i + 1]) > GAP) bridge[i] = 1;
   for (let i = lead + 4; i < many - 5; i++) if (!bridge[i] && bridge[i - 1] && (bridge[i + 1] || bridge[i + 2])) bridge[i] = 1; // no single step of bank between two bridges
-  let dry = 0, longest = 0, deep = false; longDry = false; for (let i = 0; i < many; i++) { dry = bridge[i] && !wet[i] ? dry + 1 : bridge[i] ? dry : 0; if (dry > longest) longest = dry; if (dry > DIP + 20) longDry = true; if (land[i] - h[i] > 45) deep = true; } return deep ? many : longest; };
+  let dry = 0, longest = 0, deep = false; longDry = false; for (let i = 0; i < many; i++) { dry = bridge[i] && !wet[i] && !chasm[i] ? dry + 1 : bridge[i] ? dry : 0; if (dry > longest) longest = dry; if (dry > DIP + 20) longDry = true; if (land[i] - h[i] > 45) deep = true; } return deep ? many : longest; };
   if (bridges() > DIP + 5) { most = 0.19 * step; if (bridges() > DIP + 20 && longDry) { most = 0.23 * step; bridges(); } } // where that would mean a long bridge over dry land or a deep trench, it may be steeper
   const shore = new Float64Array(many); for (let i = 0; i < many; i++) if (bridge[i] !== (i ? bridge[i - 1] : 0)) for (let k = -4; k <= 4; k++) { const q = i + k; if (q >= 0 && q < many) { const u = x[q] - x[i], v = z[q] - z[i]; shore[q] = Math.max(shore[q], 1 - Math.sqrt(u * u + v * v) / 40); } }
   const road = { id: `w${w.n}`, from: a, to: b, first: true, last: true, long: w.way.long, x, z, h, land, bridge, exit: exit ? a.n : -1, lead, shore, box: boxOf(x, z), next: null, dx: 0, dz: 0 } as unknown as Road; road.root = road; return road;
@@ -112,7 +114,8 @@ export function roadsIn(x0: number, z0: number, x1: number, z1: number): Road[] 
     for (const r of piecesOf(w)) { const [a, b, c, d] = r.box; if (a + kx * ROUND <= x1 && c + kx * ROUND >= x0 && b + kz * ROUND <= z1 && d + kz * ROUND >= z0) out.push(moved(r, kx, kz)); }
   } return out;
 }
-function lay(x: number, z: number) { const k = blockOf(x, z); if (k === block) return; if (!ready.has(k)) { for (const w of near.get(k) ?? []) piecesOf(w); ready.add(k); } block = k; }
+/** Surveys the roads near this place, unless that was done. That asks for the land at many other places, so it has to come before whoever wants to know more about this one. */
+export function lay(x: number, z: number) { const k = blockOf(x, z); if (k === block) return; if (!ready.has(k)) { for (const w of near.get(k) ?? []) piecesOf(w); ready.add(k); } block = k; }
 /** Survey one road ahead of time, so that arriving there costs nothing. Returns whether there was one to do. */
 export function prepare(x: number, z: number, reach: number): boolean {
   planned(); for (let r = 0; r <= reach; r += BLOCK) for (let u = -r; u <= r; u += BLOCK) for (let v = -r; v <= r; v += BLOCK) {

@@ -26,6 +26,8 @@ export function road(b: Build, step: Step = 'sturdy', hill: (x: number) => numbe
   sim.world.step(); sim.spawn(m, [0, up, 0]); const s = new Strain(sim, b.parts); toughen(s, step); const broke: string[] = []; let v0 = { x: 0, y: 0, z: 0 }, t = 0;
   const speed = () => { const v = sim.bodies[sim.m!.main].linvel(); return Math.hypot(v.x, v.y, v.z); };
   const r = { sim, s, broke, m, speed, /** the hardest shove, in g */ jolt: 0, get t() { return t; },
-    run(sec: number, input: Partial<Input> = {}, each?: () => void) { for (let i = 0; i < sec / H; i++) { sim.step({ ...idle(), ...input }); t += H; const v = sim.bodies[sim.m!.main].linvel(); r.jolt = Math.max(r.jolt, Math.hypot(v.x - v0.x, v.y - v0.y, v.z - v0.z) / H / 20); v0 = v; const x = s.after(); if (x) broke.push(`${t.toFixed(1)} ${x.what}`); each?.(); } return r; } };
+    run(sec: number, input: Partial<Input> = {}, each?: () => void) { for (let i = 0; i < sec / H; i++) { sim.step({ ...idle(), ...input }); t += H; const v = sim.bodies[sim.m!.main].linvel(); r.jolt = Math.max(r.jolt, Math.hypot(v.x - v0.x, v.y - v0.y, v.z - v0.z) / H / 20); v0 = v; const x = s.after(); if (x) broke.push(`${t.toFixed(1)} ${x.what}`); each?.(); } return r; },
+    /** Until its speed stays the same, but no longer than so many seconds; or until it is slower than `least` and still losing speed. */
+    settle(most: number, input: Partial<Input> = {}, each?: () => void, least = 0) { let was = -1; for (let i = 0; i < most; i++) { r.run(1, input, each); const v = speed(); if (i > 2 && Math.abs(v - was) < 0.0006 * v || i > 2 && v < was && v < least) break; was = v; } return r; } };
   return r;
 }

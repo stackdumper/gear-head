@@ -49,7 +49,7 @@ test('the automatic goes up through its gears and ends in the fastest one, witho
 test('the automatic picks the gear that climbs a hill best and keeps it', () => {
   for (const [eng, hill] of [['four', 0.3], ['v8', 0.3], ['emotor', 0.1]] as const) {
     const a = self([eng], 40, hill), v = a.r.speed(); assert.ok(a.list.filter(x => x.t > 12).length <= 2, JSON.stringify(a.list)); let best = 0; a.r.sim.free();
-    for (let g = 1; g <= 5; g++) { const b = self([eng], 13, hill); b.r.run(22, { drive: 1 }, () => { b.r.sim.shifter.mine = 9; if (b.r.sim.shifter.self !== g) b.r.sim.shifter.shift(Math.sign(g - b.r.sim.shifter.self)); }); best = Math.max(best, b.r.speed()); b.r.sim.free(); }
+    for (let g = 1; g <= 5; g++) { const b = self([eng], 13, hill); b.r.settle(22, { drive: 1 }, () => { b.r.sim.shifter.mine = 9; if (b.r.sim.shifter.self !== g) b.r.sim.shifter.shift(Math.sign(g - b.r.sim.shifter.self)); }, v); best = Math.max(best, b.r.speed()); b.r.sim.free(); }
     assert.ok(v > best * 0.93, `${eng}: ${v} against ${best}`);
   }
 });

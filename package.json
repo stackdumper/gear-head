@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build --base=./",
     "preview": "vite preview",
-    "test": "node --test test/*.test.ts"
+    "test": "node test/run.mjs",
+    "test:quick": "node test/run.mjs --quick",
+    "test:changed": "node test/run.mjs --changed"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -16,7 +16,7 @@ let kept: Pad[] = [], of: number | null = null;
 /** Found once for each world: round the circle from where the last one was, until a spot will do. */
 export function padsNow(): Pad[] {
   if (of === world()) return kept; of = world(); kept = []; FARS.forEach((far, k) => {
-    for (const strict of [2, 3.5]) for (let i = 0; i < 140; i++) { const a = 0.9 + k * 2.1 + i * 0.39, d = far * (1 + 0.0006 * i), x = Math.round(Math.cos(a) * d), z = Math.round(Math.sin(a) * d), y = open(x, z, strict); if (y !== null) { kept.push({ far, x, z, y }); return; } }
+    for (const strict of [2, 3.5, 5]) for (let i = 0; i < 140; i++) { const a = 0.9 + k * 2.1 + i * 0.39, d = far * (1 + 0.0006 * i), x = Math.round(Math.cos(a) * d), z = Math.round(Math.sin(a) * d), y = open(x, z, strict); if (y !== null) { kept.push({ far, x, z, y }); return; } }
   }); return kept;
 }
 /** The pad that somebody came down on, and how far from its middle. */

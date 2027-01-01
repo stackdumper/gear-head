@@ -48,7 +48,7 @@ export function wayOut(p: V3, d: V3, all: Box[], gap = GAP): number {
   const spans: [number, number][] = [];
   for (const [lo, hi] of all) {
     let from = 0, to = Infinity;
-    for (let i = 0; i < 3; i++) { const a = lo[i] - gap - p[i], b = hi[i] + gap - p[i]; if (Math.abs(d[i]) < 1e-6) { if (a >= 0 || b <= 0) to = -1; } else { from = Math.max(from, Math.min(a / d[i], b / d[i])); to = Math.min(to, Math.max(a / d[i], b / d[i])); } }
+    for (let i = 0; i < 3; i++) { const a = lo[i] - gap - p[i], b = hi[i] + gap - p[i]; if (Math.abs(d[i]) < 1e-6) { if (a >= 0 || b <= 0) to = -1; } else { from = Math.max(from, Math.min(a / d[i], b / d[i])); to = Math.min(to, Math.max(a / d[i], b / d[i])); } if (to <= from) break; }
     if (to > from) spans.push([from, to]);
   }
   let t = 0; for (const [a, b] of spans.sort((x, y) => x[0] - y[0])) { if (a > t + 1e-6) break; t = Math.max(t, b); } return t;

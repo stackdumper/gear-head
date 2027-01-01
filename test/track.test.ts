@@ -15,7 +15,7 @@ import { TOUGH } from '../src/toughness.ts';
 import { courseOf, lay, proposeTrack, retie, tiedTo, trackMass, widthBlocked } from '../src/track.ts';
 import { marshGain, trackFacts, trackNote } from '../src/tracktalk.ts';
 import { TREAD } from '../src/treads.ts';
-import { RAPIER } from './util.ts';
+import { RAPIER, quickest } from './util.ts';
 
 const x = face('x'), y = face('y'), z = face('z'), pair = (p: PartSpec) => [p, mirrored(p)];
 const make = (...l: PartSpec[]) => { const b = new Build(); for (const p of l) { const why = b.blocked(p); assert.equal(why, null, `${p.id} at ${p.pos}`); b.place([p]); } return b; };
@@ -133,7 +133,7 @@ test('a track snaps when it pulls too hard, says why, and leaves the rest runnin
   assert.ok(said); const { what, why } = said as { what: string; why: string }; assert.match(what, /^A track snapped/); assert.match(why, /pulled harder/); assert.equal(s.sim.treads.list.length, 1); s.run(1, { drive: 1 }); assert.ok(Number.isFinite(s.main().p[0]));
 });
 test('two tracks with twelve wheels each cost less than a millisecond a step', () => {
-  const s = start(make(...[-11, 4].flatMap(X => pair(spec('beam', [X, 1, 3], x, { n: X < 0 ? 15 : 8 }))), ...pair(spec('beam', [2, 2, 3], x, { n: 5 })), ...[-10, 0, 10].map(X => spec('beam', [X, 1, -2], z, { n: 5 })), spec('seat', [0, 2, 0], x), ...pair(spec('emotor', [-11, 1, 1], z)), ...pair(spec('axle', [-11, 1, 3], z, { n: 2 })), ...Array.from({ length: 12 }, (_, i) => pair(spec('wheelS', [-11 + i * 2, 1, 4], z))).flat(), ...pair(belt([-11, 1, 4], [22, 0, 0])))); s.run(1, { drive: 1 }); const t = performance.now(); s.run(2, { drive: 1 }); const each = (performance.now() - t) / 240; assert.ok(each < 1.5, `${each} ms`);
+  const s = start(make(...[-11, 4].flatMap(X => pair(spec('beam', [X, 1, 3], x, { n: X < 0 ? 15 : 8 }))), ...pair(spec('beam', [2, 2, 3], x, { n: 5 })), ...[-10, 0, 10].map(X => spec('beam', [X, 1, -2], z, { n: 5 })), spec('seat', [0, 2, 0], x), ...pair(spec('emotor', [-11, 1, 1], z)), ...pair(spec('axle', [-11, 1, 3], z, { n: 2 })), ...Array.from({ length: 12 }, (_, i) => pair(spec('wheelS', [-11 + i * 2, 1, 4], z))).flat(), ...pair(belt([-11, 1, 4], [22, 0, 0])))); s.run(1, { drive: 1 }); const each = quickest(8, 30, () => s.run(H, { drive: 1 })); assert.ok(each < 1.5, `${each} ms`);
 });
 test('the Mud Badger is in the Garage and drives', () => {
   const b = new Build(); b.load(EXAMPLES.find(e => e.name === 'Mud Badger')!.json()); const s = start(b); assert.deepEqual(s.m.notes, []); s.run(3, { drive: 1 }); assert.ok(s.speed() > 15); assert.ok(TREAD.grip > 1);

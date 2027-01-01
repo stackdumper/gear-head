@@ -4,10 +4,18 @@ A small, cozy building game: beams, axles, gears, engines and wheels on a workbe
 
 ```
 npm install
-npm run dev      # play at the printed address
-npm test         # drivetrain, placement and driving tests (no browser needed)
-npm run build    # static site in dist/
+npm run dev            # play at the printed address
+npm test               # all tests: drivetrain, placement, driving, land (no browser needed)
+npm run test:quick     # only those that are over at once, from every file: for in between
+npm run test:changed   # all tests that can notice what git says has changed; or name files: npm run test:changed src/gun.ts
+npm run build          # static site in dist/
 ```
+
+## Tests
+
+`test/run.mjs` runs several files at once, long ones in parts, and names what fails. `npm run test:quick` leaves out every test that is listed as slow in `test/times.json` and not in `keep` there; `npm run test:changed` goes by the imports. Words pick files: `npm test track gun`. After adding long tests, write the list anew with `npm test -- --times`. Every push runs all tests, shared out over four machines, and nothing is published when one fails.
+
+Plans of worlds are kept in `.cache` from one run to the next (`test/shelf.ts`), by the text of the sources that make them. A test about the making itself asks for `fresh` ones. Tests may run in any order and next to each other, so none may count on what another one left behind, on chance (`luck`) or on the clock (`quickest`).
 
 ## How it fits together
 
@@ -149,11 +157,13 @@ A world is a number and a style. Together they make one number, `world()`, and e
 
 `plan` works the whole world out once: provinces, ranges and sea; wind and rain, and from those which country lies where; then water, which cuts the valleys; then rivers, lakes, canyons and landmarks. `laying` in `src/lanes.ts` adds villages and roads. That takes the better part of a second, so `ahead` does it on another thread and hands the result to `setWorld`. That thread stays: `landview.ts` asks it for new rows of its maps (`beyond` in `src/landmaps.ts`), and does them itself only when the answer is late or there is no such thread. Without that, as in the tests, the plan is made when something first asks for it. After that any spot can be asked for in about a microsecond, in any order. Everything comes round after `ROUND` studs, and only `+ - * /` and square roots are used.
 
+The first minute of driving matters most, so home is small and has company. `ring` in a style names the seven countries right round it, `near` the landmarks that stand close by, each on another side, and `close` how many of its ranges pass within a few minutes. Further out the provinces are larger and come from the `deck`. Water runs away from home on all sides, so no river comes through the meadow. `test/lively.test.ts` measures how much the ground goes up and down on the way out, in every direction, and what stands on the horizon; `SHOW=1` prints it.
+
 - `sample(x, z, cell)` fills `at`: height, colours, `at.road`, and `at.water`, how high water stands there. Without colour it is cheaper, and `lie()` adds the country when it is needed after all: `at.w`, `at.kind`, trees, snow and ash.
 - **Water has no single level.** It is wet where the ground lies below the level at that spot. `waterLevel(x, z)` gives that level, `waterAt(x, z)` the same or null where it is dry, and `wetNear` says cheaply whether there is any water about. `SEA` is only the level of the sea.
-- Roads are surveyed one at a time when somebody comes near (`prepare` does it ahead of time), and come in pieces that `next` ties together. `STEEP`, `GAP` and `DIP` in `src/roads.ts` say how steep they may be and when they go on a bridge. `broad` and `WORTH` in `src/lanes.ts` say how wide a water they cross and how much effort a road is worth.
+- Roads are surveyed one at a time when somebody comes near (`prepare` does it ahead of time), and come in pieces that `next` ties together. `STEEP`, `GAP` and `DIP` in `src/roads.ts` say how steep they may be and when they go on a bridge. A gorge deeper than `DEEP` and at most `CHASM` points of a road wide is crossed from rim to rim. `broad` and `WORTH` in `src/lanes.ts` say how wide a water they cross and how much effort a road is worth.
 
-To add a country, give it a line in `SORTS` in `src/styles.ts` (how fast it rises, hills, tables, dunes, rain, warmth), put its name in the `deck` of a style, from dry to wet, and give it words in `src/names.ts`. Its colours and trees follow from warmth and rain in `lie` and `paint` of `src/terrain.ts`. How it drives follows from the nine kinds in `KINDS`, by `soil` in `src/footing.ts`.
+To add a country, give it a line in `SORTS` in `src/styles.ts` (how fast it rises, hills, rock ridges in `crag`, ledges in `step`, knolls and gullies in `knob`, tables, dunes, rain, warmth), put its name in the `ring` or the `deck` of a style, the latter from dry to wet, and give it words in `src/names.ts`. Its colours and trees follow from warmth and rain in `lie` and `paint` of `src/terrain.ts`. How it drives follows from the nine kinds in `KINDS`, by `soil` in `src/footing.ts`.
 
 To add a landmark, add its name to `Mark` and a row to the `marks` of a style (how many, how far it reaches, how high), its shape where `src/terrain.ts` shapes the others, and its names and what it asks for to `MARKS` in `src/places.ts`. It gets a flag, a name on the map and, if `laying` finds a way, a road to its foot.
 

@@ -20,7 +20,7 @@ import { carry, pick, propose } from '../src/placement.ts';
 import { Sim, idle } from '../src/sim.ts';
 import { Strain } from '../src/strain.ts';
 import { CATS, trayOf } from '../src/ui.ts';
-import { RAPIER, start } from './util.ts';
+import { RAPIER, quickest, start } from './util.ts';
 
 const x = face('x'), made = (...l: PartSpec[]) => { const b = new Build(); for (const p of l) { const why = b.blocked(p); assert.equal(why, null, `${p.id} at ${p.pos}: ${why}`); b.place([p]); } return b; };
 const sized = (id: string, pos: V3, rot: number, [n, high, wide]: Size, more: Partial<PartSpec> = {}) => spec(id, pos, rot, { n, high, wide, ...more }), tool = (id: string, more: Partial<Tool> = {}): Tool => ({ id, n: PARTS[id].stretch!.initial, color: 0, turn: 0, ...more });
@@ -99,5 +99,5 @@ test('weight and balance point are the same on the bench and on the road, and a 
 });
 test('a car with a body drives, nothing works loose, and a hundred pieces are no trouble', () => {
   const s = start('First Buggy', b => { b.place([sized('block', [-4, 4, -2], x, [5, 1, 5]), sized('slope', [1, 4, -2], x, [3, 1, 5]), sized('slope', [-5, 4, 2], face('-x'), [2, 1, 5]), sized('block', [-4, 2, 2], x, [2, 2, 1]), sized('block', [-4, 2, -2], x, [2, 2, 1])]); }), strain = new Strain(s.sim, s.b.parts); assert.equal(s.m.bodies.filter(b => b.some(p => defOf(p).shape)).length, 1); let broke: string | null = null; s.track(); s.run(5, { drive: 1 }, () => { broke ??= strain.after()?.what ?? null; }); assert.equal(broke, null); assert.ok(s.speed() > 10);
-  const wall: PartSpec[] = []; for (let i = 0; i < 100; i++) wall.push(sized(BODY[i % 6].id, [(i % 5) * 4 - 8, 1 + Math.floor(i / 25) * 2, (Math.floor(i / 5) % 5) * 4 - 9], x, [4, 2, 4])); const b = made(...wall), t = performance.now(), m = compile(b.parts), sim = new Sim(RAPIER); sim.spawn(m, [0, 5, 0]); const set = performance.now() - t, u = performance.now(); for (let i = 0; i < 240; i++) sim.step(idle()); const step = (performance.now() - u) / 240; if (process.env.SAY) console.log({ set, step }); assert.ok(step < 4, `${step} ms a step`);
+  const wall: PartSpec[] = []; for (let i = 0; i < 100; i++) wall.push(sized(BODY[i % 6].id, [(i % 5) * 4 - 8, 1 + Math.floor(i / 25) * 2, (Math.floor(i / 5) % 5) * 4 - 9], x, [4, 2, 4])); const b = made(...wall), t = performance.now(), m = compile(b.parts), sim = new Sim(RAPIER); sim.spawn(m, [0, 5, 0]); const set = performance.now() - t, step = quickest(8, 30, () => sim.step(idle())); if (process.env.SAY) console.log({ set, step }); assert.ok(step < 4, `${step} ms a step`);
 });

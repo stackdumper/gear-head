@@ -2,19 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Effects } from '../src/effects.ts';
+import { sideOf } from '../src/park.ts';
 import { GRIME } from '../src/grime.ts';
-import { landAt, setWorld } from '../src/land.ts';
+import { landAt, setWorld, waterLevel } from '../src/land.ts';
 import type { Kind } from '../src/puffs.ts';
 import { MANY, Puffs } from '../src/puffs.ts';
 import { H } from '../src/sim.ts';
 import { waterAt } from '../src/wet.ts';
-import { start } from './util.ts';
+import { luck, start } from './util.ts';
 
-const FOCUS = new THREE.Vector3(), BOG = [320, 360], FORD = [3280, 3100], ROAD = [200, 0];
+const FOCUS = new THREE.Vector3(), FORD = shallow(), BOG = [320, sideOf() * 360], ROAD = [200, 0];
 interface Bit { kind: Kind; x: number; y: number; z: number; v: number[]; far: number }
 /** An example out in the land, with everything it throws up written down. */
 function out(name: string, [x, z]: number[], up = 1.6) {
-  setWorld(1); const t = start(name), puffs = new Puffs(new THREE.Scene()), fx = new Effects(new THREE.Scene(), puffs), seen: Bit[] = [], put = puffs.put.bind(puffs), at = () => t.sim.bodies[t.m.main].translation();
+  luck(); setWorld(1); const t = start(name), puffs = new Puffs(new THREE.Scene()), fx = new Effects(new THREE.Scene(), puffs), seen: Bit[] = [], put = puffs.put.bind(puffs), at = () => t.sim.bodies[t.m.main].translation();
   puffs.put = (kind, px, py, pz, vx, vy, vz, ...rest) => { seen.push({ kind, x: px, y: py, z: pz, v: [vx, vy, vz], far: Math.hypot(px - at().x, pz - at().z) }); put(kind, px, py, pz, vx, vy, vz, ...rest); };
   t.sim.respawn([x, Math.max(-9, landAt(x, z)) + up, z], 0); let i = 0; const go = (sec: number, input = {}) => { seen.length = 0; t.run(sec, input, () => { if (++i % 2 === 0) fx.update(H * 2, t.sim, FOCUS, 1, () => null); }); return [...seen]; };
   return { ...t, fx, puffs, go };
@@ -42,3 +43,8 @@ test('drops and clods come down and are gone, and there are never more than ther
 test('a slow computer gets less of it', () => {
   const n = [1, 0.45].map(k => { const t = out('Mud Badger', BOG); t.fx.thin(k); t.go(1); return t.go(4, { drive: 1, steer: 1 }).length; }); assert.ok(n[1] < n[0] * 0.65, `${n}`);
 });
+/** Water that a car can drive through, a few lengths of it, nearest to home first. */
+function shallow(): [number, number] {
+  setWorld(1); for (let r = 300; r < 9000; r += 60) for (let a = -r; a <= r; a += 60) for (const [x, z] of [[a, r], [a, -r], [r, a], [-r, a]]) if ([-10, 0, 20, 40, 60].every(u => { const d = waterLevel(x + u, z) - landAt(x + u, z); return d > 1.2 && d < 2.6; })) return [x, z];
+  throw new Error('no ford');
+}

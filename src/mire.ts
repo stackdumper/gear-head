@@ -42,7 +42,8 @@ const steep = (x: number, z: number): V3 => norm([(landAt(x - 1, z) - landAt(x +
 
 export class Mire {
   ruts = new Ruts(); /** by part, for wheels; and by track and station */ state = new Map<string | number, Sunk>(); beat = 0;
-  /** Is there anything soft near the machine? Everything here costs nothing until there is. */ near = false;
+  /** Is there anything soft near the machine? Everything here costs nothing until there is. It is only looked up when somebody asks, so what flies need not know. */ get near() { if (this.due) { this.found = this.look(...this.due); this.due = null; } return this.found; }
+  private found = false; private due: [number, number] | null = null;
   private belly: { body: number; at: V3 }[] = []; private pressed = new Map<string | number, { x: number; z: number; beat: number; dig: number }>();
   /** how hard the frame lies on the mud, as a force */ lying = 0;
   fit(m: Machine) {
@@ -52,7 +53,8 @@ export class Mire {
       if (many > 4) for (const at of low.values()) this.belly.push({ body, at });
     });
   }
-  begin(x: number, z: number) { this.beat++; if (this.beat % 6 === 1) { x += frame.x; z += frame.z; const f = (v: number) => Math.floor(v / TILE), r = 16; this.near = false; for (let i = f(x - r); i <= f(x + r); i++) for (let j = f(z - r); j <= f(z + r); j++) if (softTile(i, j)) this.near = true; if (!this.near && this.state.size) this.state.clear(); } }
+  begin(x: number, z: number) { this.beat++; if (this.beat % 6 === 1) { this.due = [x + frame.x, z + frame.z]; if (this.state.size && !this.near) this.state.clear(); } }
+  private look(x: number, z: number) { const f = (v: number) => Math.floor(v / TILE), r = 16; let any = false; for (let i = f(x - r); i <= f(x + r); i++) for (let j = f(z - r); j <= f(z + r); j++) if (softTile(i, j)) any = true; return any; }
 
   /**
    * One wheel or piece of track at this place, in the numbers of the physics. `load` is what it carries now, `half` half its width, `r` its radius or 0,

@@ -16,6 +16,7 @@ import { Strain } from '../src/strain.ts';
 import { toughen } from '../src/toughness.ts';
 import { frame, groundAt } from '../src/world.ts';
 import { RAPIER } from './util.ts';
+import { openGround } from './where.ts';
 
 /** A plain car of about a hundred with a wide flat nose, the sort of thing somebody builds to run into others. */
 export function rammer(): Build {
@@ -24,8 +25,8 @@ export function rammer(): Build {
 }
 export const machine = (name: string): Build => { if (name === 'rammer') return rammer(); const b = new Build(), e = EXAMPLES.find(e => e.name === name); b.load(e ? e.json() : readFileSync(new URL(`./machines/${name}.json`, import.meta.url), 'utf8')); return b; };
 
-/** Open, dry ground in world 1, where fights are tried out. */
-export const OPEN = { x: 4850, z: -4400 };
+/** Open, dry and nearly level ground in world 1, where fights are tried out. */
+setWorld(1); const [openX, openZ] = openGround(150, undefined, 3); export const OPEN = { x: openX, z: openZ }, FLOOR = 300;
 /** A machine on open ground, and robots of these kinds `gap` studs away, whose mind is their own. */
 export function field(kinds: KindName[], { gap = 70, company = 'on' as Company, mach = 'popgun-buggy', level = 0, seed = 1, at = OPEN, world = 1 } = {}) {
   setWorld(world); const b = machine(mach), sim = new Sim(RAPIER); sim.spawn(compile(b.parts), [0, 4, 0]); sim.respawn([at.x - frame.x, groundAt(at.x - frame.x, at.z - frame.z) + standing(b.parts) + 0.3, at.z - frame.z], 0);
@@ -73,7 +74,10 @@ export function bout(kind: KindName, mach: string, idea: Idea, { level = 0, seed
 }
 /** One good ram at full speed into its nose, its side or its back, while it minds its own business. What is left of it, and did it go on? */
 export function ramOnce(kind: KindName, where: 'nose' | 'side' | 'back', level: number, speed = 30) {
-  const s = field([kind], { mach: 'rammer', level, company: 'peaceful', gap: 60 }), { r, sim } = s; r.yaw = { nose: Math.PI, side: Math.PI / 2, back: 0 }[where]; r.x = OPEN.x + 60; r.z = OPEN.z; r.y = groundAt(r.x - frame.x, r.z - frame.z); if (!s.up()) throw new Error('it did not wake up'); s.run(0.3, { brake: true }); const a = r.at, t0 = s.me(), y = groundAt(a[0] - 22, a[2]) + t0[1] - groundAt(t0[0], t0[2]);
+  const s = field([kind], { mach: 'rammer', level, company: 'peaceful', gap: 60 }), { r, sim } = s; r.yaw = { nose: Math.PI, side: Math.PI / 2, back: 0 }[where]; r.x = OPEN.x + 60; r.z = OPEN.z; r.y = groundAt(r.x - frame.x, r.z - frame.z); if (!s.up()) throw new Error('it did not wake up'); s.run(0.3, { brake: true });
+  // Both of them go up onto a level floor, so that the bumps of the land there have no say in it.
+  const up = FLOOR - groundAt(r.at[0], r.at[2]); sim.world.createCollider(RAPIER.ColliderDesc.cuboid(400, 1, 400).setTranslation(r.at[0], FLOOR - 1, r.at[2]).setCollisionGroups((1 << 16) | 0xffff)); for (const b of r.sim.bodies) { const t = b.translation(); b.setTranslation({ x: t.x, y: t.y + up + 0.1, z: t.z }, true); } s.run(0.7, { brake: true });
+  const a = r.at, t0 = s.me(), y = FLOOR + t0[1] - groundAt(t0[0], t0[2]);
   for (const b of sim.bodies) { const t = b.translation(); b.setTranslation({ x: t.x - t0[0] + a[0] - 22, y: t.y - t0[1] + y + 0.3, z: t.z - t0[2] + a[2] }, true); b.setLinvel({ x: speed, y: 0, z: 0 }, true); } const spin = sim.angle.map(() => 0); for (const w of sim.wheels) spin[w.node] = speed / w.r; sim.drive!.adopt(spin);
   s.run(5); const out = { left: r.left, state: r.state, why: s.news.find(n => n.kind === 'beaten')?.why, wheels: r.sim.m ? r.sim.wheels.length : 0 }; sim.free(); return out;
 }

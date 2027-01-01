@@ -17,7 +17,7 @@ export const clamp = (x: number, lo: number, hi: number) => (x < lo ? lo : x > h
 /** The remainder, never below zero. */
 export const mod = (a: number, n: number) => ((a % n) + n) % n;
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-export const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export const smooth = (a: number, b: number, x: number) => { const t = (x - a) / (b - a); return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); };
 
 export const DIRS: V3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -43,10 +43,9 @@ export function dominant(v: V3): V3 {
 }
 
 export type Quat = [number, number, number, number];
-export const qrot = (q: Quat, v: V3): V3 => {
-  const u: V3 = [q[0], q[1], q[2]];
-  const t = mul(cross(u, v), 2);
-  return add(add(v, mul(t, q[3])), cross(u, t));
+export const qrot = (q: Quat, v: V3): V3 => { // asked for more often than anything else here, so without any lists in between
+  const a = q[0], b = q[1], c = q[2], w = q[3], x = v[0], y = v[1], z = v[2], t = (b * z - c * y) * 2, u = (c * x - a * z) * 2, s = (a * y - b * x) * 2;
+  return [x + t * w + (b * s - c * u), y + u * w + (c * t - a * s), z + s * w + (a * u - b * t)];
 };
 export const qinv = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
 export const qmul = (a: Quat, b: Quat): Quat => [

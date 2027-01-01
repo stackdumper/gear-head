@@ -9,7 +9,7 @@ import { SEA, plan } from './plan.ts';
 import type { Plan } from './plan.ts';
 import { levelled, offRange } from './rangeground.ts';
 import { crag, onRidge, ridged } from './ridge.ts';
-import { paved, setRoads } from './roads.ts';
+import { lay, paved, setRoads } from './roads.ts';
 import { ROUND, onto, turn } from './round.ts';
 import { soften } from './soft.ts';
 import { DEFAULT, STYLES } from './styles.ts';
@@ -39,12 +39,14 @@ export const world = () => id;
 export const numberOf = () => id % A_STYLE, styleOf = () => Math.floor(id / A_STYLE) - 1;
 /** Another world. Its plan is made when something is first asked about it, unless somebody brings one that was made already; see ahead.ts. */
 export function setWorld(n: number, style = DEFAULT, made?: { plan: Plan; lanes: Lanes }) {
-  const now = (style + 1) * A_STYLE + n; if (now === id && !made) return; id = now; land = null; tiles.clear(); let s = id; for (let i = 0; i < 64; i++) { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; salt[i] = t ^ (t >>> 14); }
+  const now = (style + 1) * A_STYLE + n; if (now === id && !made) return; id = now; land = null; tiles.clear(); spare.clear(); let s = id; for (let i = 0; i < 64; i++) { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; salt[i] = t ^ (t >>> 14); }
   if (made) take(made.plan, made.lanes);
 }
 function take(p: Plan, l?: Lanes): Terrain { const t = land = terrain(p); setRoads(l ?? lanes(t), (x, z, cell) => t.sample(x, z, cell, false), () => t.at.water); return t; }
+/** Where plans may be had that were made before. The game has none; the tests keep theirs from one run to the next. */
+export const shelf: { get: ((n: number, style: number) => { plan: Plan; lanes: Lanes } | null) | null } = { get: null };
 /** The land as it was planned, without anything laid into it. */
-export const planned = (): Terrain => land ?? take(plan(numberOf(), STYLES[styleOf()]));
+export const planned = (): Terrain => { if (land) return land; const made = shelf.get?.(numberOf(), styleOf()); return made ? take(made.plan, made.lanes) : take(plan(numberOf(), STYLES[styleOf()])); };
 
 /** A number from 0 up to 4294967296 for each whole place. */
 export function hash(x: number, z: number, s: number) {
@@ -64,7 +66,7 @@ export function sample(x: number, z: number, cell: number, colour = true): numbe
   x = onto(x); z = onto(z); inside = x >= -HALF && x <= HALF && z >= -HALF && z <= HALF;
   if (inside && !colour) { at.water = SEA; at.road = at.span = at.way = 999; at.soft = at.sand = 0; crag.on = false; away(); return at.h = at.bare = HEIGHTS[Math.round((x + HALF) / STEP) * (CELLS + 1) + Math.round((z + HALF) / STEP)]; }
   const t = land ?? planned(), beside = inHollow(x, z), crags = onRidge(x, z); if (beside) sideOf(); crag.on = false; const list = colour && cell < 15 ? bywaysNear(x, z) : null;
-  const raw = t.sample(x, z, cell, false); let h = raw, water = t.at.water, level = 99; if (x < -100 && x > -700 && z > 60 && z < 700) { h = levelled(x, z, h); level = offRange(x, z); if (h !== raw && level < 20) water = SEA; }
+  if (cell < 40) lay(x, z); const raw = t.sample(x, z, cell, false); let h = raw, water = t.at.water, level = 99; if (x < -100 && x > -700 && z > 60 && z < 700) { h = levelled(x, z, h); level = offRange(x, z); if (h !== raw && level < 20) water = SEA; }
   if (beside) h = hollow(x, z, h); else if (crags) h = ridged(x, z, h); else away(); if (here.mask > 0) water = SEA; at.bare = h;
   if (cell < 40) { h = paved(x, z, h); const keep = at.bare < water + 0.5 ? at.bare : water + 0.5; if (h < keep && at.bare >= water) h = keep; } else at.road = at.span = 999; // a road that is cut into the bank of a river does not let the water out
   if (level < 20 && !inside) h = lerp(at.bare, h, smooth(4, 20, level)); // no bank of a road on the firing range
@@ -89,11 +91,14 @@ const toward = (c: number[], t: number) => { at.r += (c[0] - at.r) * t; at.g += 
 // ---- the ground as physics feels it -----------------------------------------------------------------
 interface Tile { h: Float32Array; /** how high water stands at every corner, or null where it is dry all over */ water: Float32Array | null }
 const N = TILE / STEP + 1, TILES = ROUND / TILE, tiles = new Map<number, Tile>(), tileKey = (x: number, z: number) => (x + 0x8000) * 0x10000 + z + 0x8000;
+const spare = new Map<number, Tile>();
+/** Whoever has just sampled every corner of this square for something else leaves here what was found, for when the square itself is wanted. */
+export function found(i: number, j: number, h: Float32Array, water: Float32Array, wet: boolean) { const k = tileKey(turn(i, TILES), turn(j, TILES)); if (tiles.has(k)) return; if (spare.size >= 40) spare.clear(); spare.set(k, { h, water: wet ? water : null }); }
+function store(k: number, t: Tile): Tile { if (tiles.size >= 200) for (const q of [...tiles.keys()].slice(0, 60)) tiles.delete(q); tiles.set(k, t); return t; }
 function square(i: number, j: number): Tile {
-  i = turn(i, TILES); j = turn(j, TILES); const k = tileKey(i, j), old = tiles.get(k); if (old) return old;
+  i = turn(i, TILES); j = turn(j, TILES); const k = tileKey(i, j), old = tiles.get(k); if (old) return old; const ready = spare.get(k); if (ready) { spare.delete(k); return store(k, ready); }
   const h = new Float32Array(N * N), water = new Float32Array(N * N); let wet = false; for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) { const q = a * N + b; h[q] = sample(i * TILE + a * STEP, j * TILE + b * STEP, STEP, false); water[q] = at.water; if (at.water > h[q]) wet = true; }
-  if (tiles.size >= 200) for (const q of [...tiles.keys()].slice(0, 60)) tiles.delete(q);
-  const t = { h, water: wet ? water : null }; tiles.set(k, t); return t;
+  return store(k, { h, water: wet ? water : null });
 }
 /** The heights of one square of 75 studs, x first as the physics wants them. The meadow is exactly sixteen of these squares, from -2 to 1. */
 export const tile = (i: number, j: number): Float32Array => square(i, j).h;

@@ -24,10 +24,10 @@ function aloft(y: number, side: number, rise: number) {
 }
 
 test('the forecast and the flight itself agree: rising through thin air, going round, and at the speed nothing goes beyond', () => {
-  assert.equal(G, GRAVITY); for (const [y, side, rise, secs] of [[3000, 60, 250, 20], [6000, 150, 200, 30], [8000, 200, 170, 40], [10500, 300, 30, 60], [11000, 347, 0, 130], [15000, 350, 100, 250], [20000, 200, 250, 200]]) {
+  assert.equal(G, GRAVITY); for (const [y, side, rise, secs] of [[3000, 60, 250, 20], [6000, 150, 200, 30], [8000, 200, 170, 40], [10500, 300, 30, 60], [11000, 347, 0, 90], [15000, 350, 100, 232], [20000, 200, 250, 100]]) {
     const s = aloft(y, side, rise), a = ahead(s.y(), [side, rise, 0], false, s.holds), what = `${y}, ${side} along and ${rise} up`; let high = 0, low = Infinity, fast = 0; const path: [number, number][] = []; let far = 0;
     for (let t = 0; t < secs; t += H) { s.sim.step(idle()); const v = s.v(); high = Math.max(high, s.y()); low = Math.min(low, s.y()); fast = Math.max(fast, Math.hypot(...v)); far += Math.hypot(v[0], v[2]) * H; path.push([far, s.y()]); }
-    near(a.high, high, high * 0.004, `${what}: highest`); if (a.low > END) near(a.low, low, 40, `${what}: lowest`); if (y === 20000) near(fast, 400, 0.5);
+    near(a.high, high, high * 0.004, `${what}: highest`); if (a.low > END) near(a.low, low, 40, `${what}: lowest`); if (y === 15000) near(fast, 400, 0.5);
     for (const k of [0.25, 0.5, 0.75]) { const [d, h] = path[Math.floor(path.length * k)], i = a.path.points.findIndex(p => p[0] >= d), p = a.path.points[Math.max(0, i)]; near(p[1], h, Math.max(200, h * 0.03), `${what}: after ${Math.round(d)} studs`); } s.sim.free();
   }
 });

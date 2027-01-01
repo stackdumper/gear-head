@@ -112,9 +112,11 @@ function find(near: number, most: number): Site | null {
   }
   return best;
 }
+/** Where somebody may keep what was found. The game does not; the tests do, from one run to the next. */
+export const notes: { keep: ((find: () => Site | null) => Site | null) | null } = { keep: null };
 /** Where the ridge lies in this world. Null only while that is being worked out, when the land has to be as it is without it, or if there is no room anywhere. */
 export function ridgeSite(): Site | null {
-  if (of === world()) return site; if (seeking) return null; seeking = true; try { site = find(NEAR, FAR) ?? find(BEYOND, LAST); of = world(); } finally { seeking = false; } return site;
+  if (of === world()) return site; if (seeking) return null; seeking = true; try { const seek = () => find(NEAR, FAR) ?? find(BEYOND, LAST); site = notes.keep ? notes.keep(seek) : seek(); of = world(); } finally { seeking = false; } return site;
 }
 /** Works out its ground, which is the same in every world. */
 export const readyRidge = () => { grid ??= make(); };
@@ -175,9 +177,11 @@ export function ridgeBoards(ground: (x: number, z: number) => number): RidgeBoar
   // Beside the road that leads there: one where it leaves the meadow, and one shortly before the turning.
   const [ex, ez] = fromRidge(MID, 0); let near = 1e9, way: { x: Float64Array; z: Float64Array } | null = null, turn = 0;
   for (const r of roadsIn(ex - 200, ez - 200, ex + 200, ez + 200)) for (let i = 0; i < r.x.length; i++) { const d = Math.hypot(r.x[i] - ex, r.z[i] - ez); if (d < near) { near = d; way = r; turn = i; } } if (!way) return out;
-  const beside = (i: number, side: number, small: string) => { const a = way.x[i + 1] - way.x[i], b = way.z[i + 1] - way.z[i], l = Math.hypot(a, b), x = way.x[i] - (b / l) * side, z = way.z[i] + (a / l) * side; out.push({ x, y: ground(x, z) + 5, z, yaw: Math.atan2(-a, -b), wide: 9, text: 'Cogbreaker Ridge', small, post: true }); };
-  const back = (from: number, far: number) => { let i = from, d = 0; while (i > 0 && d < far) { d += Math.hypot(way.x[i] - way.x[i - 1], way.z[i] - way.z[i - 1]); i--; } return i; }; let out1 = 0; while (out1 < turn && Math.hypot(way.x[out1], way.z[out1]) < 105) out1++;
-  if (Math.hypot(way.x[0], way.z[0]) < 105) { let far = 0; for (let i = out1; i < turn; i++) far += Math.hypot(way.x[i + 1] - way.x[i], way.z[i + 1] - way.z[i]); beside(out1, -17, `${Math.round(far / 50) * 50} studs along this road`); } beside(back(turn, 110), 17, 'Next turning'); return out;
+  type Way = NonNullable<typeof way>; const beside = (w: Way, i: number, side: number, small: string) => { const a = w.x[i + 1] - w.x[i], b = w.z[i + 1] - w.z[i], l = Math.hypot(a, b), x = w.x[i] - (b / l) * side, z = w.z[i] + (a / l) * side; out.push({ x, y: ground(x, z) + 5, z, yaw: Math.atan2(-a, -b), wide: 9, text: 'Cogbreaker Ridge', small, post: true }); };
+  const back = (from: number, far: number) => { let i = from, d = 0; while (i > 0 && d < far) { d += Math.hypot(way.x[i] - way.x[i - 1], way.z[i] - way.z[i - 1]); i--; } return i; }, long = (w: Way, a: number, b: number) => { let d = 0; for (let i = a; i < b; i++) d += Math.hypot(w.x[i + 1] - w.x[i], w.z[i + 1] - w.z[i]); return d; };
+  // That road may have branched off another one: go back along them as far as the meadow.
+  let w: Way = way, end = turn, far = 0; for (let n = 0; n < 8 && Math.hypot(w.x[0], w.z[0]) >= 105; n++) { const x = w.x[0], z = w.z[0]; let on: Way | null = null, at = 0, least = 20; far += long(w, 0, end); for (const r of roadsIn(x - 30, z - 30, x + 30, z + 30)) if (r.x[0] !== x || r.z[0] !== z) for (let i = 1; i < r.x.length; i++) { const d = Math.hypot(r.x[i] - x, r.z[i] - z); if (d < least) { least = d; on = r; at = i; } } if (!on) break; w = on; end = at; }
+  if (far < 2200 && Math.hypot(w.x[0], w.z[0]) < 105) { let first = 0; while (first < end - 1 && Math.hypot(w.x[first], w.z[first]) < 105) first++; beside(w, first, -17, `${Math.round((far + long(w, first, end)) / 50) * 50} studs along this road`); } beside(way, back(turn, 110), 17, 'Next turning'); return out;
 }
 /** The turn of a board, whose face is along its third axis. */
 const look = (du: number, dv: number) => ridgeYaw(du, dv) + Math.PI / 2;

@@ -16,7 +16,7 @@ import { TOUGH } from '../src/toughness.ts';
 import { groundAt } from '../src/world.ts';
 import { RAPIER } from './util.ts';
 
-const x = face('x'), y = face('y'), W = (1 << 16) | 0xffff, UP = 100;
+const x = face('x'), y = face('y'), W = (1 << 16) | 0xffff, UP = 300 /* higher than the hills round home */;
 const built = (list: PartSpec[]) => { const b = new Build(); for (const p of list) { const why = b.blocked(p); if (why) throw new Error(`${p.id} at ${p.pos}: ${why}`); b.place([p]); } return b; };
 /** A gun on a block, on a flat floor high above the meadow. `tune` is the load: charge times two, plus one for explosive. */
 const gun = (tune = 2, n = 5, more: PartSpec[] = []) => [spec('ballast', [0, 0, 0], 0), spec('ballast', [1, 0, 0], 0), spec('breech', [0, 1, 0], x, { tune }), spec('barrel', [2, 1, 0], x, { n }), ...more];

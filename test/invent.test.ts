@@ -14,8 +14,6 @@ import { kindOf } from '../src/robotplan.ts';
 import type { KindName } from '../src/robotplan.ts';
 import { crewOf, tripOf } from '../src/robottrips.ts';
 import { H, Sim, idle } from '../src/sim.ts';
-import { frame, groundAt } from '../src/world.ts';
-import { OPEN } from './robotplayer.ts';
 import { RAPIER } from './util.ts';
 
 /** The robots that nobody designed: see "Robots that invent themselves" in the README. */
@@ -46,7 +44,7 @@ test('a dozen of them stand, drive, steer both ways and go back', () => {
     if (flies) { for (let k = 0; k < 3 / H; k++) sim.step({ ...idle(), a: 1 }); if (sim.pose(m.main).p[1] < 4 || up() < 0.8) why.push('does not fly'); }
     else {
       let gas = 1; const go = (sec: number, fast: number, steer: number) => { let turned = 0, y = yaw(); for (let k = 0; k < sec / H; k++) { const s = idle(), v = along(); if (k % 6 === 0) { const spins = Math.max(0, ...sim.wheels.map(w => (w.grounded && !w.track ? Math.abs(w.slip) : 0))); gas = spins > 7 ? Math.max(Math.abs(v) < 0.8 ? 0.8 : 0.12, gas * 0.7) : Math.min(1, gas * 1.15); } s.drive = Math.max(-0.9, Math.min(1, (fast - v) * 0.35)) * gas; s.steer = steer; s.brake = !fast && !steer; sim.step(s); const n = yaw(); turned += Math.atan2(Math.sin(n - y), Math.cos(n - y)); y = n; } return turned; };
-      const fresh = () => { const x = OPEN.x - frame.x, z = OPEN.z - frame.z; sim.respawn([x, groundAt(x, z) + standing(parts) + 0.3, z], 0); go(0.8, 0, 0); }; fresh(); if (up() < 0.94) why.push('leans'); go(3, 20, 0); if (along() < 8) why.push('slow'); fresh(); const pace = i.ride.turns === 'skids' ? 0 : 13; if (go(3, pace, 1) < 0.6) why.push('left'); fresh(); if (go(3, pace, -1) > -0.6) why.push('right'); go(1, 0, 0); go(2.5, -12, 0); if (along() > -1.5) why.push('back'); if (up() < 0.5) why.push('over');
+      sim.world.createCollider(RAPIER.ColliderDesc.cuboid(400, 1, 400).setTranslation(0, 299, 0).setCollisionGroups((1 << 16) | 0xffff)); const fresh = () => { sim.respawn([0, 300 + standing(parts) + 0.3, 0], 0); go(0.8, 0, 0); }; fresh(); if (up() < 0.94) why.push('leans'); go(3, 20, 0); if (along() < 8) why.push('slow'); fresh(); const pace = i.ride.turns === 'skids' ? 0 : 13; if (go(3, pace, 1) < 0.6) why.push('left'); fresh(); if (go(3, pace, -1) > -0.6) why.push('right'); go(1, 0, 0); go(2.5, -12, 0); if (along() > -1.5) why.push('back'); if (up() < 0.5) why.push('over');
     } if (why.length) bad.push(`${i.code} ${i.way} ${i.body}: ${why}`); sim.free();
   } assert.ok(bad.length <= 1, bad.join('\n'));
 });

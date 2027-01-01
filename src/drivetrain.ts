@@ -380,7 +380,7 @@ export class Drive {
   Minv: number[][] = [];
   dof = 0;
   q: number[] = [];
-  m: Machine;
+  m: Machine; /** what `respond` found since the last change, by node */ private known: (number[] | undefined)[] = [];
   /** gearbox uid -> the gear it is in: 0 is reverse, 1 the lowest. Call rebuild() after changing one. */
   gears = new Map<number, number>();
   /** clutch uid -> joined? Call rebuild() after changing one. */
@@ -394,7 +394,7 @@ export class Drive {
     this.N = freedom(this.m, u => this.gears.get(u) ?? 1, u => this.clutches.get(u) ?? true);
     this.dof = this.N[0]?.length ?? 0;
     const M = Array.from({ length: this.dof }, (_, i) => Array.from({ length: this.dof }, (_, j) => this.N.reduce((s, r, k) => s + r[i] * r[j] * this.m.nodes[k].inertia, 0)));
-    this.Minv = invert(M);
+    this.Minv = invert(M); this.known = [];
     // Carry momentum across a gear change.
     const h = Array.from({ length: this.dof }, (_, i) => this.N.reduce((s, r, k) => s + r[i] * w[k] * this.m.nodes[k].inertia, 0));
     this.q = this.Minv.map(r => r.reduce((s, x, i) => s + x * h[i], 0));
@@ -403,11 +403,11 @@ export class Drive {
   copy() { const T = new Drive(this.m); T.clutches = new Map(this.clutches); T.gears = new Map(this.gears); T.solid = new Set(this.solid); T.rebuild(); return T; }
   /** Let every freewheel that is not locked find out anew whether it drives. Call before rebuild() when something else changes. */
   loosen() { for (const p of this.m.parts) if (defOf(p).oneway && !this.solid.has(p.uid)) this.clutches.set(p.uid, false); }
-  speeds() { return this.N.map(r => r.reduce((s, x, i) => s + x * this.q[i], 0)); }
+  speeds() { const { N, q } = this, out: number[] = new Array(N.length); for (let k = 0; k < N.length; k++) { const r = N[k]; let s = 0; for (let i = 0; i < r.length; i++) s += r[i] * q[i]; out[k] = s; } return out; }
   /** Take over the speeds the shafts had before the machine changed. */
   adopt(w: number[]) { const h = Array.from({ length: this.dof }, (_, i) => this.N.reduce((s, r, k) => s + r[i] * w[k] * this.m.nodes[k].inertia, 0)); this.q = this.Minv.map(r => r.reduce((s, x, i) => s + x * h[i], 0)); }
-  /** Change in free-motion speed caused by a unit impulse on a node. */
-  respond(node: number) { return this.Minv.map(r => r.reduce((s, x, i) => s + x * this.N[node][i], 0)); }
+  /** Change in free-motion speed caused by a unit impulse on a node. The same list every time until something changes, so only to read. */
+  respond(node: number): readonly number[] { return this.known[node] ??= this.Minv.map(r => r.reduce((s, x, i) => s + x * this.N[node][i], 0)); }
   /** Change in every node's speed caused by a unit impulse on one node. */
   effect(node: number) { const d = this.respond(node); return this.N.map(r => r.reduce((s, x, i) => s + x * d[i], 0)); }
 }

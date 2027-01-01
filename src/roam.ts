@@ -1,7 +1,7 @@
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { V3 } from './math.ts';
 import type { Road } from './land.ts';
-import { LEG, TILE, landAt, planks, roadsIn, solids, tile } from './land.ts';
+import { LEG, TILE, landAt, planks, roadsIn, solids } from './land.ts';
 import { bed } from './soft.ts';
 import type { Breaks, Stand } from './breaks.ts';
 import { plainStand, rockStand, treeStand } from './breaks.ts';
@@ -24,7 +24,7 @@ export class Roam {
   private lay(i: number, j: number) {
     const k = `${i},${j}`; if (this.squares.has(k)) return false; const { R, world } = this, hard: Hard[] = [], soft: Stand[] = [], give = (s: Omit<Stand, 'c'>, d?: RAPIER_NS.ColliderDesc) => { const o = this.breaks.put(s, d); if (o) soft.push(o); }, x0 = i * TILE, z0 = j * TILE, x1 = x0 + TILE, z1 = z0 + TILE;
     const put = (d: RAPIER_NS.ColliderDesc, x: number, y: number, z: number) => { hard.push({ c: world.createCollider(d.setTranslation(x - frame.x, y, z - frame.z).setCollisionGroups(this.groups)), x, y, z }); };
-    if (i < -2 || i > 1 || j < -2 || j > 1) put(R.ColliderDesc.heightfield(CELLS, CELLS, bed(i, j, tile(i, j)), { x: TILE, y: 1, z: TILE }).setFriction(0.8), x0 + TILE / 2, 0, z0 + TILE / 2);
+    if (i < -2 || i > 1 || j < -2 || j > 1) put(R.ColliderDesc.heightfield(CELLS, CELLS, bed(i, j), { x: TILE, y: 1, z: TILE }).setFriction(0.8), x0 + TILE / 2, 0, z0 + TILE / 2);
     for (const s of SORTS) plants(s, x0, z0, x1, z1, (x, y, z, size, shape, turn, shade) => { if (shape === ROCK) { if (size > 0.8) give(rockStand(x, y, z, size, turn, shade), R.ColliderDesc.ball(size * 0.92)); return; } const { r, h } = trunk(shape, size); if (shape === BUSH) give(plainStand('bush', x, y, z, turn, [r, h / 2, 0], -1, size, shape, shade)); else if (shape === CACTUS) give(plainStand('cactus', x, y, z, turn, [r, h / 2, 0], -1, size, shape, shade), R.ColliderDesc.capsule(h / 2 - r, r)); else give(treeStand(x, y, z, size, shape, turn, shade, r, h / 2)); });
     const inside = (x: number, z: number) => x >= x0 && x < x1 && z >= z0 && z < z1;
     for (const r of roadsIn(x0 - 25, z0 - 25, x1 + 25, z1 + 25)) this.along(r, inside, put, give);

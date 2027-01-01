@@ -17,7 +17,7 @@ export const ribs = { slope: 0 };
 export function weave(seed: number): Weave {
   const R = rng(seed), p = new Uint16Array(MANY), sx = new Uint16Array(64), sz = new Uint16Array(64); for (let i = 0; i < MANY; i++) p[i] = i; for (let i = MANY - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)), t = p[i]; p[i] = p[j]; p[j] = t; } for (let i = 0; i < 64; i++) { sx[i] = Math.floor(R() * MANY); sz[i] = Math.floor(R() * MANY); }
   const noise = (x: number, z: number, size: number, s: number) => {
-    const e = x / size, f = z / size, ix = Math.floor(e), iz = Math.floor(f), a = e - ix, b = f - iz, m = (ROUND / size - 1) & (MANY - 1), u = a * a * a * (a * (a * 6 - 15) + 10), v = b * b * b * (b * (b * 6 - 15) + 10);
+    const q0 = 1 / size, e = x * q0, f = z * q0, ix = Math.floor(e), iz = Math.floor(f), a = e - ix, b = f - iz, m = (ROUND * q0 - 0.5) & (MANY - 1), u = a * a * a * (a * (a * 6 - 15) + 10), v = b * b * b * (b * (b * 6 - 15) + 10);
     const c = p[(ix & m) ^ sx[s]], d = p[((ix + 1) & m) ^ sx[s]], g = (iz & m) ^ sz[s], h = ((iz + 1) & m) ^ sz[s], k0 = p[(c + g) & 1023] & 15, k1 = p[(d + g) & 1023] & 15, k2 = p[(c + h) & 1023] & 15, k3 = p[(d + h) & 1023] & 15;
     const n0 = GX[k0] * a + GZ[k0] * b, n1 = GX[k1] * (a - 1) + GZ[k1] * b, n2 = GX[k2] * a + GZ[k2] * (b - 1), n3 = GX[k3] * (a - 1) + GZ[k3] * (b - 1), q = n0 + (n1 - n0) * u, r = n2 + (n3 - n2) * u; return (q + (r - q) * v) * 1.55;
   };

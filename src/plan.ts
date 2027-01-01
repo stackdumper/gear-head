@@ -15,8 +15,8 @@ import type { Mark, Sort, Style } from './styles.ts';
 export const SEA = -8, /** the fine grid: heights and rivers */ N = 512, CELL = ROUND / N, /** the wide grid: climate and countries */ W = 128, WIDE = ROUND / W;
 const M = N - 1, WM = W - 1;
 /** What the wide grid keeps for each of its points. */
-export const WARM = 0, WET = 1, HILLS = 2, PLATEAU = 3, DUNE = 4, MESA = 5, CLIFF = 6, RED = 7, ASH = 8, BOG = 9, RANGE = 10, PAN = 11, FIELDS = 12;
-export interface Province { x: number; z: number; /** how much land it is: below 0 it lies under the sea */ lift: number; range: number; sort: Sort; warm: number; wet: number; i: number; j: number }
+export const WARM = 0, WET = 1, HILLS = 2, PLATEAU = 3, DUNE = 4, MESA = 5, CLIFF = 6, RED = 7, ASH = 8, BOG = 9, RANGE = 10, PAN = 11, CRAG = 12, LEDGE = 13, KNOB = 14, FIELDS = 15;
+export interface Province { x: number; z: number; /** how much land it is: below 0 it lies under the sea */ lift: number; range: number; sort: Sort; warm: number; wet: number; /** how far it is to the next one, about */ size: number; /** two numbers that tell it from all others; home has 0 and 0 */ i: number; j: number }
 export interface Landmark { mark: Mark; x: number; z: number; r: number; high: number; base: number; turn: [number, number]; seed: number }
 /** One stretch of river takes this many numbers: where it begins, how far it goes, 1 / length², half width and how it grows, level and how it falls, wet or dry, how deep, and how wide the flat ground beside it is. */
 export const STRETCH = 13;
@@ -29,6 +29,9 @@ export interface Plan {
   /** where the water of every cell goes, how much land drains through it (in cells), and how much of it is rain */ to: Int32Array; drain: Float32Array; rain: Float32Array; level: Float32Array; river: Uint8Array;
   rivers: Float32Array; first: Int32Array; list: Uint16Array; /** in bytes */ memory: number;
 }
+const SEVEN = 7;
+/** A direction of length one, from a number that goes from 0 to 8 once round. */
+const toward = (t: number): [number, number] => { t -= Math.floor(t / 8) * 8; const s = Math.floor(t / 2), f = t - s * 2 - 1, l = Math.sqrt(1 + f * f), a = 1 / l, b = f / l; return s === 0 ? [a, b] : s === 1 ? [-b, a] : s === 2 ? [-a, -b] : [b, -a]; };
 const NX = [1, -1, 0, 0, 1, 1, -1, -1], NZ = [0, 0, 1, -1, 1, -1, 1, -1], far = (x: number, z: number) => Math.sqrt(x * x + z * z);
 
 // ---- water on a grid ------------------------------------------------------------------------------
@@ -72,39 +75,41 @@ function finer(a: Float32Array, n: number, out: Float32Array) { const m = n - 1;
 export function plan(world: number, style: Style): Plan { const g = planning(world, style); for (;;) { const s = g.next(); if (s.done) return s.value; } }
 /** The same a step at a time. None takes longer than a few thousandths of a second. */
 export function* planning(world: number, style: Style): Generator<string, Plan> {
-  const w = weave(Math.imul(world, 64) + style.salt), R = rng(Math.imul(world, 64) + style.salt + 977), { noise, heap } = w, G = style.side, size = ROUND / G, isles = style.isles;
+  const w = weave(Math.imul(world, 64) + style.salt), R = rng(Math.imul(world, 64) + style.salt + 977), { noise, heap } = w, G = style.side, isles = style.isles;
 
-  // Provinces, one in every square of a loose grid. Home is in the middle of its own.
-  const P: Province[] = [], at = (i: number, j: number) => P[(((j % G) + G) % G) * G + (((i % G) + G) % G)];
-  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const home = !i && !j; P.push({ i, j, x: home ? 0 : onto((i + (R() - 0.5) * 0.5) * size), z: home ? 0 : onto((j + (R() - 0.5) * 0.5) * size), lift: isles ? -0.2 + R() * 0.75 : 0.5 + R() * 0.3, range: 0, sort: 'plains', warm: 0.5, wet: 0.5 }); }
-  const home = P[0], around = (p: Province) => NX.map((_, d) => at(p.i + NX[d], p.j + NZ[d])); home.lift = isles ? 0.22 : 0.7;
-  if (style.sea) { // the sea begins two steps from home or less, and spreads from there
-    const sea: Province[] = [around(home)[Math.floor(R() * 8)]]; while (sea.length < style.sea) { const p = sea[Math.floor(R() * sea.length)], q = at(p.i + NX[Math.floor(R() * 4)], p.j + NZ[Math.floor(R() * 4)]); if (q !== home && !sea.includes(q)) sea.push(q); } for (const p of sea) p.lift = -0.75;
+  // Provinces. Home is small, with seven others close round it and nine round those, so that whoever drives for a minute is in another country; and then one in every square of a loose grid, larger, for long journeys.
+  const P: Province[] = [], found = (x: number, z: number, size: number, i: number, j: number) => P.push({ i, j, x: onto(x), z: onto(z), size, lift: isles ? -0.1 + R() * 0.6 : 0.5 + R() * 0.3, range: 0, sort: 'plains', warm: 0.5, wet: 0.5 });
+  found(0, 0, 1700, 0, 0); const turned = R() * 8, flip = R() < 0.5 ? 1 : -1, circle = (many: number, r0: number, r1: number, size: number, j: number) => { const from = R() * 8; for (let k = 0; k < many; k++) { const [u, v] = toward(from + ((k + (R() - 0.5) * 0.4) * 8) / many), r = r0 + (r1 - r0) * R(); found(u * r, v * r, size, k + 1, j); } };
+  circle(SEVEN, 1850, 2250, 1800, 100); circle(9, 3700, 4500, 2800, 101); for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const g = ROUND / G, x = onto((i + 0.5 + (R() - 0.5) * 0.55) * g), z = onto((j + 0.5 + (R() - 0.5) * 0.55) * g); if (far(x, z) > 6600) found(x, z, g, i + 1, j + 1); }
+  const home = P[0], ring = P.slice(1, SEVEN + 1), next = P.slice(SEVEN + 1, SEVEN + 10), close = new Map(P.map(p => [p, P.filter(q => q !== p && far(onto(q.x - p.x), onto(q.z - p.z)) < (p.size + q.size) * 0.68)])), around = (p: Province) => close.get(p)!; home.lift = isles ? 0.45 : 0.7;
+  ring.forEach((p, k) => { const s = style.ring[((k * flip + Math.floor(turned)) % SEVEN + SEVEN) % SEVEN]; if (s) { p.sort = s; if (isles) p.lift = 0.42; } else p.lift = -0.5; });
+  if (style.sea) { // the sea begins a few minutes from home, and spreads from there
+    const sea: Province[] = [next[Math.floor(R() * next.length)]]; for (let t = 0; sea.length < style.sea && t < 2000; t++) { const p = sea[Math.floor(R() * sea.length)], all = around(p), q = all[Math.floor(R() * all.length)]; if (q && q !== home && !ring.includes(q) && !sea.includes(q) && (!next.includes(q) || R() < 0.3)) sea.push(q); } for (const p of sea) p.lift = -0.75;
   }
   // Ranges of mountains run from province to province, never straight back.
-  const spine: number[][] = [], taken = new Set<Province>([home]);
+  const spine: number[][] = [], taken = new Set<Province>([home, ...ring]); const firsts: Province[] = [];
   style.ranges.forEach((many, r) => {
-    const free = P.filter(p => p.lift > -0.5 && !taken.has(p) && (r || around(home).includes(p))); if (!free.length) return; let p = free[Math.floor(R() * free.length)]; const way = [p]; taken.add(p); p.lift = Math.max(p.lift, 0.35);
-    while (way.length < many) { const q = way.at(-2), next = around(p).filter(o => !taken.has(o) && o.lift > -0.5).map(o => { const u = onto(o.x - p.x), v = onto(o.z - p.z), l = far(u, v), a = q ? onto(p.x - q.x) : 0, b = q ? onto(p.z - q.z) : 0; return { o, k: q ? (u * a + v * b) / l / far(a, b) + R() * 0.7 : R() }; }).sort((a, b) => b.k - a.k)[0]; if (!next || (q && next.k < -0.2)) break; p = next.o; way.push(p); taken.add(p); p.lift = Math.max(p.lift, 0.35); }
+    const free = P.filter(p => p.lift > -0.5 && !taken.has(p) && (r < style.close) === next.includes(p)); if (!free.length) return; let p = free[Math.floor(R() * free.length)]; if (firsts.length && r < style.close) p = free.reduce((a, b) => { const d = (q: Province) => Math.min(...firsts.map(o => far(q.x - o.x, q.z - o.z))); return d(b) > d(a) ? b : a; }); firsts.push(p); /* the second on the other side of home */ const way = [p]; taken.add(p); p.lift = Math.max(p.lift, 0.35);
+    while (way.length < many) { const q = way.at(-2), on = around(p).filter(o => !taken.has(o) && o.lift > -0.5).map(o => { const u = onto(o.x - p.x), v = onto(o.z - p.z), l = far(u, v), a = q ? onto(p.x - q.x) : 0, b = q ? onto(p.z - q.z) : 0; return { o, k: q ? (u * a + v * b) / l / far(a, b) + R() * 0.7 : R() }; }).sort((a, b) => b.k - a.k)[0]; if (!on || (q && on.k < -0.2)) break; p = on.o; way.push(p); taken.add(p); p.lift = Math.max(p.lift, 0.35); }
     for (const p of way) p.range = 1;
     // a point every few hundred studs, and how strong it is there: weaker towards the ends
     const line: [number, number][] = [[way[0].x, way[0].z]]; for (let i = 1; i < way.length; i++) line.push([line[i - 1][0] + onto(way[i].x - way[i - 1].x), line[i - 1][1] + onto(way[i].z - way[i - 1].z)]);
-    const a = R() - 0.5, b = R() - 0.5, l = far(a, b) || 1, ext = size * (many === 1 ? 0.3 : 0.28), first = line[0], last = line.at(-1)!, d0 = line.length > 1 ? [first[0] - line[1][0], first[1] - line[1][1]] : [(a / l) * size, (b / l) * size], d1 = line.length > 1 ? [last[0] - line.at(-2)![0], last[1] - line.at(-2)![1]] : [(-a / l) * size, (-b / l) * size], e0 = far(d0[0], d0[1]), e1 = far(d1[0], d1[1]);
+    const a = R() - 0.5, b = R() - 0.5, l = far(a, b) || 1, size = p.size, ext = size * 0.3, first = line[0], last = line.at(-1)!, d0 = line.length > 1 ? [first[0] - line[1][0], first[1] - line[1][1]] : [(a / l) * size, (b / l) * size], d1 = line.length > 1 ? [last[0] - line.at(-2)![0], last[1] - line.at(-2)![1]] : [(-a / l) * size, (-b / l) * size], e0 = far(d0[0], d0[1]), e1 = far(d1[0], d1[1]);
     const ctl = [[first[0] + (d0[0] / e0) * ext, first[1] + (d0[1] / e0) * ext], ...line, [last[0] + (d1[0] / e1) * ext, last[1] + (d1[1] / e1) * ext]], n = (ctl.length - 1) * 14;
     for (let k = 0; k <= n; k++) { const t = k / 14, i = Math.min(ctl.length - 2, Math.floor(t)), f = t - i, c = (q: number) => { const p1 = ctl[i][q], p2 = ctl[i + 1][q], p0 = i ? ctl[i - 1][q] : p1 * 2 - p2, p3 = i + 2 < ctl.length ? ctl[i + 2][q] : p2 * 2 - p1; return 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f * f * f); }, x = c(0), z = c(1); spine.push([x, z, smooth(0, 0.16, Math.min(k, n - k) / n) * (0.82 + 0.3 * noise(x, z, 2400, 1))]); }
   });
   yield 'provinces';
 
   // On the wide grid: how much of each province there is, land or sea, and the ranges.
-  const wide = new Float32Array(W * W * FIELDS), much = new Float32Array(W * W * P.length), land = new Float32Array(W * W), wall = new Float32Array(W * W), blend = size * (isles ? 0.2 : 0.25);
+  const wide = new Float32Array(W * W * FIELDS), much = new Float32Array(W * W * P.length), land = new Float32Array(W * W), wall = new Float32Array(W * W), blend = isles ? 0.2 : 0.24;
   for (let b = 0, k = 0; b < W; b++) { for (let a = 0; a < W; a++, k++) {
-    const x = onto(a * WIDE), z = onto(b * WIDE), r = far(x, z), bend = smooth(1200, 5200, r), u = x + bend * (size * 0.34 * noise(x, z, 4800, 2) + 900 * noise(x, z, 2400, 7) + 450 * noise(x, z, 1200, 3)), v = z + bend * (size * 0.34 * noise(x, z, 4800, 4) + 900 * noise(x, z, 2400, 11) + 450 * noise(x, z, 1200, 5)); let least = 1e9, sum = 0, lift = 0;
-    for (let i = 0; i < P.length; i++) { const d = far(onto(u - P[i].x), onto(v - P[i].z)); much[k * P.length + i] = d; if (d < least) least = d; }
-    for (let i = 0; i < P.length; i++) { const t = Math.max(0, 1 - (much[k * P.length + i] - least) / blend), q = t * t * (3 - 2 * t); much[k * P.length + i] = q; sum += q; } for (let i = 0; i < P.length; i++) lift += (much[k * P.length + i] /= sum) * P[i].lift;
-    if (isles) lift -= 0.95 * smooth(size * 0.2, size * 0.62, least); // every province is an island of its own, and some hang together
-    let m = 0; for (const s of spine) { const d = far(onto(x - s[0]), onto(z - s[1])); if (d < style.broad * 1.6) { const t = 1 - d / (style.broad * (1 + 0.35 * noise(x, z, 2400, 6))); if (t > 0) m = Math.max(m, s[2] * t * (2 - t)); } } wall[k] = m * smooth(2900, 5000, r);
-    land[k] = lift + style.ragged * 0.42 * heap(x, z, 4800, 8, 3) + (isles ? 0 : 1.25 * smooth(0.4, 0.85, noise(x, z, 2400, 29) + 0.45 * noise(x, z, 1200, 30) + 0.25 * noise(x, z, 600, 31)) * (1 - smooth(-0.6, -0.3, lift))) + (isles ? 0.75 : 0.35) * wall[k] + (isles ? 0.75 : 1.3) * (1 - smooth(isles ? 1300 : 2200, isles ? 3300 : 4400, r * (1 + 0.6 * noise(x, z, 2400, 25) + 0.35 * noise(x, z, 1200, 26))));
-  } if (b % 16 === 15) yield 'land'; }
+    const x = onto(a * WIDE), z = onto(b * WIDE), r = far(x, z), bend = smooth(700, 4200, r), u = x + bend * (1100 * noise(x, z, 4800, 2) + 700 * noise(x, z, 2400, 7)) + 330 * smooth(600, 1500, r) * noise(x, z, 1200, 3), v = z + bend * (1100 * noise(x, z, 4800, 4) + 700 * noise(x, z, 2400, 11)) + 330 * smooth(600, 1500, r) * noise(x, z, 1200, 5); let least = 1e9, sum = 0, lift = 0, size = 1;
+    for (let i = 0; i < P.length; i++) { const d = far(onto(u - P[i].x), onto(v - P[i].z)); much[k * P.length + i] = d; if (d < least) { least = d; size = P[i].size; } }
+    for (let i = 0; i < P.length; i++) { const t = Math.max(0, 1 - (much[k * P.length + i] - least) / (blend * size)), q = t * t * (3 - 2 * t); much[k * P.length + i] = q; sum += q; } for (let i = 0; i < P.length; i++) lift += (much[k * P.length + i] /= sum) * P[i].lift;
+    if (isles) lift -= 0.95 * smooth(size * 0.24, size * 0.66, least) * smooth(850, 1800, r); // every province is an island of its own, and some hang together
+    let m = 0; for (const s of spine) { const d = far(onto(x - s[0]), onto(z - s[1])); if (d < style.broad * 1.6) { const t = 1 - d / (style.broad * (1 + 0.35 * noise(x, z, 2400, 6))); if (t > 0) m = Math.max(m, s[2] * t * (2 - t)); } } wall[k] = m * smooth(1000, 2300, r);
+    land[k] = lift + style.ragged * 0.42 * heap(x, z, 4800, 8, 3) + (isles ? 0 : 1.25 * smooth(0.4, 0.85, noise(x, z, 2400, 29) + 0.45 * noise(x, z, 1200, 30) + 0.25 * noise(x, z, 600, 31)) * (1 - smooth(-0.6, -0.3, lift))) + (isles ? 0.75 : 0.35) * wall[k] + (isles ? 0.75 : 1.3) * (1 - smooth(isles ? 800 : 2000, isles ? 1600 : 3800, r * (1 + 0.3 * noise(x, z, 2400, 25) + 0.3 * noise(x, z, 1200, 26))));
+  } if (b % 8 === 7) yield 'land'; }
 
   yield 'land';
   // Warm to one side and cold to the other, and the wind carries rain from the sea, which falls where the land rises.
@@ -114,17 +119,17 @@ export function* planning(world: number, style: Style): Generator<string, Plan> 
   { let s = 0, k = 0; for (let i = 0; i < W * W; i++) if (land[i] > 0) { s += damp[i]; k++; } const by = 0.46 - s / Math.max(1, k); for (let i = 0; i < W * W; i++) damp[i] = clamp(0.46 + (damp[i] + by - 0.46) * 1.25, 0.02, 1); } // no world is all desert or all wood
   const heat = new Float32Array(W * W); for (let b = 0, k = 0; b < W; b++) for (let a = 0; a < W; a++, k++) { const t = b / W, u = t < 0.25 ? t * 4 : t < 0.75 ? 2 - t * 4 : t * 4 - 4; heat[k] = 0.5 + 0.28 * south * u * (1.5 - 0.5 * u * u) + 0.14 * noise(onto(a * WIDE), onto(b * WIDE), 4800, 12); }
   // Which country lies where: the driest province gets the driest one, and so on.
-  const dry: Province[] = [], n0 = P.length; P.forEach((p, i) => { let s = 0, a = 0, b = 0; for (let k = 0; k < W * W; k += 3) { const q = much[k * n0 + i]; if (land[k] > 0) { s += q; a += q * damp[k]; b += q * heat[k]; } } p.wet = s ? a / s : 0.6; p.warm = s ? b / s : 0.5; if (p !== home && p.lift > -0.5) dry.push(p); });
-  dry.sort((a, b) => a.wet - b.wet - 0.25 * (a.warm - b.warm)); dry.forEach((p, k) => { p.sort = style.deck[dry.length > 1 ? Math.round((k * (style.deck.length - 1)) / (dry.length - 1)) : 0]; }); home.sort = 'plains';
+  const dry: Province[] = [], n0 = P.length; P.forEach((p, i) => { let s = 0, a = 0, b = 0; for (let k = 0; k < W * W; k += 3) { const q = much[k * n0 + i]; if (land[k] > 0) { s += q; a += q * damp[k]; b += q * heat[k]; } } p.wet = s ? a / s : 0.6; p.warm = s ? b / s : 0.5; if (p !== home && !ring.includes(p) && p.lift > -0.5) dry.push(p); });
+  for (const p of dry) p.wet += (R() - 0.5) * 0.3; /* but not so strictly that neighbours are alike */ dry.sort((a, b) => a.wet - b.wet - 0.25 * (a.warm - b.warm)); dry.forEach((p, k) => { p.sort = style.deck[dry.length > 1 ? Math.round((k * (style.deck.length - 1)) / (dry.length - 1)) : 0]; }); home.sort = 'plains';
   yield 'climate';
   const rise0 = new Float32Array(W * W), dips: [number, number, number][] = P.filter(p => p.sort === 'salt').map(p => [p.x, p.z, 900 + R() * 300]);
   for (let k = 0; k < W * W; k++) {
-    if (k % 4096 === 4095) yield 'countries'; const o = k * FIELDS, x = onto((k & WM) * WIDE), z = onto(((k / W) | 0) * WIDE), r = far(x, z), near = 1 - smooth(1600, 4200, r), m = wall[k]; let wet = damp[k], warm = heat[k] + style.warm, rise = 0, lakes = 0;
-    for (let i = 0; i < n0; i++) { const q = much[k * n0 + i]; if (q < 0.001) continue; const s = SORTS[P[i].sort]; rise += q * s.rise; wide[o + HILLS] += q * s.hills; wide[o + PLATEAU] += q * (s.plateau ?? 0); wide[o + DUNE] += q * (s.dune ?? 0); wide[o + MESA] += q * (s.mesa ?? 0); wide[o + RED] += q * (s.red ?? 0); wide[o + ASH] += q * (s.ash ?? 0); wide[o + BOG] += q * (s.bog ?? 0); wide[o + CLIFF] += q * (s.cliff ?? 0.25); wide[o + PAN] += q * (P[i].sort === 'salt' ? 1 : 0); wet += q * (s.wet ?? 0); warm += q * (s.warm ?? 0); lakes += q * (s.lakes ?? 0); }
-    for (const f of [PLATEAU, DUNE, MESA, ASH, BOG, PAN]) wide[o + f] *= (1 - near) * (1 - smooth(0.05, 0.4, m)); wide[o + RED] *= 1 - near;
-    wide[o + WARM] = lerp(warm, 0.52, near * 0.8); wide[o + WET] = clamp(lerp(wet + style.wet, 0.52, near * 0.85), 0, 1); wide[o + RANGE] = m; wide[o + HILLS] *= style.hills * (1 - 0.6 * smooth(0.1, 0.6, m)) * lerp(1, 0.8, near);
+    if (k % 4096 === 4095) yield 'countries'; const o = k * FIELDS, x = onto((k & WM) * WIDE), z = onto(((k / W) | 0) * WIDE), r = far(x, z), near = 1 - smooth(430, 880, r), m = wall[k]; let wet = damp[k], warm = heat[k] + style.warm, rise = 0;
+    for (let i = 0; i < n0; i++) { const q = much[k * n0 + i]; if (q < 0.001) continue; const s = SORTS[P[i].sort]; rise += q * s.rise; wide[o + HILLS] += q * s.hills; wide[o + PLATEAU] += q * (s.plateau ?? 0); wide[o + DUNE] += q * (s.dune ?? 0); wide[o + MESA] += q * (s.mesa ?? 0); wide[o + RED] += q * (s.red ?? 0); wide[o + ASH] += q * (s.ash ?? 0); wide[o + BOG] += q * (s.bog ?? 0); wide[o + CLIFF] += q * (s.cliff ?? 0.25); wide[o + PAN] += q * (P[i].sort === 'salt' ? 1 : 0); wide[o + CRAG] += q * (s.crag ?? 0); wide[o + LEDGE] += q * (s.step ?? 0); wide[o + KNOB] += q * (s.knob ?? 0); wet += q * (s.wet - damp[k]) * 0.75; warm += q * (s.warm ?? 0); }
+    for (const f of [PLATEAU, DUNE, MESA, ASH, BOG, PAN, CRAG, LEDGE]) wide[o + f] *= (1 - near) * (1 - smooth(0.05, 0.4, m)); wide[o + RED] *= 1 - near;
+    wide[o + WARM] = lerp(warm - 0.14 * m, 0.52, near * 0.8); wide[o + WET] = clamp(lerp(wet + style.wet, 0.4 + 0.6 * style.wet, smooth(1900, 900, r) * 0.9), 0, 1); wide[o + RANGE] = m; wide[o + HILLS] *= style.hills * (1 - 0.6 * smooth(0.1, 0.6, m)); wide[o + HILLS] = lerp(wide[o + HILLS], Math.max(isles ? 1.35 : 1, wide[o + HILLS]), smooth(1900, 1100, r)); wide[o + KNOB] = Math.max(wide[o + KNOB], 0.8 * smooth(1900, 1100, r)) * lerp(1, 0.4, near); wide[o + CRAG] = Math.max(wide[o + CRAG], 0.75 * smooth(1900, 1000, r) * (1 - near));
     wide[o + CLIFF] = clamp(wide[o + CLIFF] * 1.6 * smooth(-0.25, 0.45, noise(x, z, 2400, 13)) + 0.5 * smooth(0.1, 0.5, m), 0, 1) * (1 - near);
-    rise0[k] = (rise * (1 + 0.5 * noise(x, z, 2400, 14)) * (1 - near) + near * 0.03 + 2.1 * style.tall * m * m * Math.max(0.15, 1 + 0.6 * noise(x, z, 2400, 15) + 0.9 * noise(x, z, 1200, 24)) * (1 - near)) + 1.3 * (1 - smooth(350, 1000, r)) * (r < 1000 ? 1 : 0); // water runs away from home on all sides
+    rise0[k] = (rise * (1 + 0.5 * noise(x, z, 2400, 14)) * (1 - near) + near * 0.03 + 2.1 * style.tall * m * m * Math.max(0.15, 1 + 0.6 * noise(x, z, 2400, 15) + 0.9 * noise(x, z, 1200, 24)) * (1 - near)) + 0.35 * (1 - smooth(350, 1000, r)); // water runs away from home on all sides
   }
   yield 'countries';
 
@@ -136,7 +141,7 @@ export function* planning(world: number, style: Style): Generator<string, Plan> 
     for (let i = 0; i < n * n; i++) {
       const x = onto((i & (n - 1)) * cell), z = onto(((i / n) | 0) * cell); let c = look(land, x, z); if (c < 0.5 && c > -0.5) c += style.ragged * (0.11 * noise(x, z, 600, 16) + (n > 128 ? 0.055 * noise(x, z, 300, 17) + (n > 256 ? 0.028 * noise(x, z, 150, 18) : 0) : 0)) * (c > 0 ? 1 - smooth(0.25, 0.5, c) : 1 - smooth(0.25, 0.5, -c)); if (n === N) shore[i] = c;
       rise[i] = look(rise0, x, z); most[i] = style.steep * (1 + 0.45 * noise(x, z, 1200, 19));
-      if (c < 0) { end[i] = 1; h[i] = SEA - 1.5 - Math.min(80, -c * (isles ? 62 : 85) * (1 - 0.5 * Math.min(1, -c * 3)) * 1.4); } else { let salt = 0; for (const d of dips) { const q = far(onto(x - d[0]), onto(z - d[1])) / (d[2] * (1 + 0.35 * noise(x, z, 600, 20))); if (q < 1) salt = 1; } if (salt) { end[i] = 2; h[i] = 9; } else if (!was) h[i] = SEA + 3 + Math.min(1, c) * 60 + 30 * noise(x, z, 2400, 21) + 26 * noise(x, z, 1200, 22) + look(wall, x, z) * (240 + 190 * noise(x, z, 1200, 27) + 110 * noise(x, z, 600, 28)); else h[i] = Math.max(SEA + 1, h[i] + cell * 0.03 * (w.luck(i & (n - 1), (i / n) | 0, 23) - 0.5)); }
+      if (c < 0) { end[i] = 1; h[i] = SEA - 1.5 - Math.min(80, -c * (isles ? 62 : 85) * (1 - 0.5 * Math.min(1, -c * 3)) * 1.4); } else { let salt = 0; for (const d of dips) { const q = far(onto(x - d[0]), onto(z - d[1])) / (d[2] * (1 + 0.35 * noise(x, z, 600, 20))); if (q < 1) salt = 1; } if (salt) { end[i] = 2; h[i] = 9; } else if (!was) h[i] = SEA + 3 + Math.min(1, c) * 60 + 30 * noise(x, z, 2400, 21) + 26 * noise(x, z, 1200, 22) + look(wall, x, z) * (240 + 190 * noise(x, z, 1200, 27) + 110 * noise(x, z, 600, 28)); else h[i] = Math.max(SEA + 1, h[i] + cell * 0.03 * (w.luck(i & (n - 1), (i / n) | 0, 23) - 0.5)); const r = far(x, z); if (r < 1600) h[i] += 190 * (1 - smooth(300, 1600, r)); } // no river finds its way through the meadow
       if (i % 32768 === 32767) yield 'ground';
     }
     b.fill(); yield 'filled';
@@ -144,14 +149,14 @@ export function* planning(world: number, style: Style): Generator<string, Plan> 
   }
   const basin = b!, { h, end, to, drain, order } = basin; basin.flow(); yield 'flow'; basin.sort(); basin.gather(drain); yield 'sort';
   const rain = new Float32Array(N * N); for (let i = 0; i < N * N; i++) { if (i % 65536 === 65535) yield 'rain'; rain[i] = end[i] ? 0 : Math.max(0.01, look(wide, onto((i & M) * CELL), onto(((i / N) | 0) * CELL), FIELDS, WET) * 1.5 - 0.3); } { const r = rain.slice(); basin.gather(rain, r); } yield 'rain';
-  for (let i = 0; i < N * N; i++) if (!end[i]) { const x = onto((i & M) * CELL), z = onto(((i / N) | 0) * CELL), r = far(x, z); if (r < 5000) h[i] = Math.min(h[i], 5 + Math.max(0, r - 500) * 0.045); }
+  for (let i = 0; i < N * N; i++) if (!end[i]) { const x = onto((i & M) * CELL), z = onto(((i / N) | 0) * CELL), r = far(x, z); if (r < 3000) h[i] = Math.min(h[i], 5 + Math.max(0, r - 480) * 0.22); }
 
   // Landmarks stand where hardly any water comes through, far from each other, and the first not far from home.
   const marks: Landmark[] = []; let seed = 0;
   for (const [mark, many, reach, high] of style.marks) for (let k = 0; k < many; k++) {
-    const first = !marks.length, wet = mark === 'atoll' || mark === 'stacks'; let best: Landmark | null = null, least = 1e9;
+    const side = k ? -1 : style.near.indexOf(mark), first = side >= 0, wet = mark === 'atoll' || mark === 'stacks'; let best: Landmark | null = null, least = 1e9;
     for (let t = 0; t < 130; t++) {
-      const r = reach * (mark === 'atoll' ? 0.5 + R() * 0.8 : 0.8 + 0.4 * R()); let x: number, z: number; if (first) { const a = R() - 0.5, b = R() - 0.5, l = far(a, b) || 1, d = r + 900 + R() * 1500; x = (a / l) * d; z = (b / l) * d; } else { x = (R() - 0.5) * ROUND; z = (R() - 0.5) * ROUND; }
+      const r = reach * (mark === 'atoll' ? 0.5 + R() * 0.8 : 0.8 + 0.4 * R()); let x: number, z: number; if (first) { const [a, b] = toward(turned + (side * 8) / style.near.length + R() * 1.6), d = r + 850 + R() * 1300; x = a * d; z = b * d; } else { x = (R() - 0.5) * ROUND; z = (R() - 0.5) * ROUND; }
       const d = far(x, z); if (d < r + 850) continue; let cost = first ? 0 : d / 9000; for (const o of marks) { const q = far(onto(x - o.x), onto(z - o.z)) - o.r - r; if (q < 900) cost += 50; else if (q < 4500) cost += (4500 - q) / 1500; if (o.mark === mark) cost += Math.max(0, 9000 - q) / 2500; } if (cost > 40) continue;
       let through = 0, sea = 0, low = 1e9, top = -1e9; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { if (a * a + b * b > 10) continue; const i = (Math.round((z + b * r * 0.3) / CELL) & M) * N + (Math.round((x + a * r * 0.3) / CELL) & M); if (end[i]) sea++; else through = Math.max(through, drain[i]); low = Math.min(low, h[i]); top = Math.max(top, h[i]); }
       const q = (f: number) => look(wide, x, z, FIELDS, f), here = q(RANGE); cost += wet ? (29 - sea) * 0.5 + (mark === 'atoll' ? Math.max(0, low + 60) * 0 + Math.max(0, top - SEA + 8) * 0.1 : 0) - (mark === 'stacks' && sea < 27 && sea > 15 ? 9 : 0) : sea * (isles && mark !== 'table' ? 0.25 : 0.8) + through / 220 + (top - low) / 260; cost -= mark === 'horn' ? 5 * smooth(0.2, 0.6, here) : 0; cost += mark === 'horn' ? 0 : here * (mark === 'volcano' ? 2 : 5); if (mark === 'table' || mark === 'needles') cost -= 2.5 * q(RED); if (mark === 'volcano') cost -= 3 * q(ASH); cost += 2 * q(PAN) + 3 * q(PLATEAU) * (wet ? 1 : 0.6);
@@ -167,7 +172,7 @@ export function* planning(world: number, style: Style): Generator<string, Plan> 
   for (const d of dips) { lakes.push(10); const r = Math.ceil((d[2] * 1.5) / CELL); for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const i = ((Math.round(d[1] / CELL) + b) & M) * N + ((Math.round(d[0] / CELL) + a) & M); if (end[i] === 2) { lake[i] = lakes.length - 1; off[i] = 0; h[i] = 6.5; } } }
   yield 'lakes';
   let made = 0; for (let t = 0; t < 5000 && made < style.lakes && lakes.length < 250; t++) {
-    const o = Math.floor(R() * N * N), x = onto((o & M) * CELL), z = onto(((o / N) | 0) * CELL); if (end[o] || rain[o] < 90 || rain[o] > 6000 || bare[o] || far(x, z) < 1700 || lake[o]) continue; const q = (f: number) => look(wide, x, z, FIELDS, f); if (q(PLATEAU) + q(DUNE) + q(MESA) > 0.3) continue; const loch = P.some(p => p.sort === 'lakeland' && far(onto(x - p.x), onto(z - p.z)) < size * 0.55); if (!loch && R() < 0.55) continue;
+    const o = Math.floor(R() * N * N), x = onto((o & M) * CELL), z = onto(((o / N) | 0) * CELL); if (end[o] || rain[o] < 90 || rain[o] > 6000 || bare[o] || far(x, z) < 950 || lake[o]) continue; const q = (f: number) => look(wide, x, z, FIELDS, f); if (q(PLATEAU) + q(DUNE) + q(MESA) > 0.3) continue; const loch = P.some(p => p.sort === 'lakeland' && far(onto(x - p.x), onto(z - p.z)) < p.size * 0.6); if (!loch && R() < 0.55) continue;
     const L = h[o], rise = 7 + R() * (q(RANGE) > 0.15 ? 34 : 14), most = 14 + Math.floor(R() * R() * 330), set = [o]; let ok = true;
     for (let k = 0; k < set.length && set.length < most; k++) for (let j = donors[set[k]]; j >= 0; j = then[j]) if (h[j] < L + rise && !end[j]) { if (bare[j] || lake[j]) ok = false; set.push(j); } if (!ok || set.length < 12) continue;
     for (const i of set) for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) { const j = ((((i / N) | 0) + b) & M) * N + ((i + a) & M); if (lake[j] || end[j]) ok = false; } if (!ok) continue;

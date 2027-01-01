@@ -84,7 +84,7 @@ test('the bench says how it will balance, and it does', () => {
   const blind = plane({ fin: 0 }); assert.equal(blind.place([spec('panel', [2, 5, 0], face('x', 'z'), { n: 4 })]).length, 1); const says = facts(blind); assert.ok(says.bad && /fin/.test(says.says), says.says); assert.equal(facts(made(spec('beam', [0, 0, 0], x))).plane, false);
 });
 test('the top speed on the bench is the one it reaches', () => {
-  for (const name of ['First Buggy', 'Sunday Roadster', 'First Motorbike', 'Homemade 4x4', 'Steam Tractor']) { const s = start(name), t = facts(s.b).top!; s.track(); s.run(32, { drive: 1 }, () => { const e = s.sim.engines[0]; if (e.speed > 0.85 * rated(e).speed) s.sim.shift(1); }); assert.ok(Math.abs(t.speed - s.speed()) < 0.07 * s.speed(), `${name}: ${t.speed} said, ${s.speed()} reached`); }
+  for (const name of ['First Buggy', 'Sunday Roadster', 'First Motorbike', 'Homemade 4x4', 'Steam Tractor']) { const s = start(name), t = facts(s.b).top!; s.track(1500); s.run(32, { drive: 1 }, () => { const e = s.sim.engines[0]; if (e.speed > 0.85 * rated(e).speed) s.sim.shift(1); }); assert.ok(Math.abs(t.speed - s.speed()) < 0.07 * s.speed(), `${name}: ${t.speed} said, ${s.speed()} reached`); }
   const o = air(plane(), 30); o.run(20, { drive: 1 }); const t = facts(plane()).top!; assert.ok(Math.abs(t.speed - o.speed()) < 0.1 * o.speed(), `plane: ${t.speed} said, ${o.speed()} reached`);
   assert.equal(facts(start('Sunday Roadster').b).top!.by, 'air'); assert.equal(facts(start('First Buggy').b).top!.by, 'revs'); assert.equal(limit([], [], 0, 0), 'pull');
 });

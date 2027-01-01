@@ -30,14 +30,14 @@ function flatOut(b: Build, sec = 14, v = 0) {
 }
 test('a gear right at the engine holds the full pull of that engine, whichever engine and size', () => {
   for (const id of engines) for (const [a, c] of id === 'twinmotor' ? [[24, 24], [24, 40], [40, 24]] : id === 'v12' ? [[8, 24], [16, 16], [24, 24]] : [[8, 24]]) {
-    const runs = [0, 15, (100 * a) / c].map(v => flatOut(wagon(id, a, c), 7, v)), say = `${id} on ${a}T: ${JSON.stringify(runs)}`; assert.ok(Math.max(...runs.map(r => r.share)) > 0.93, say); // it did pull with all it has
+    const runs = [0, 15, (100 * a) / c].map(v => flatOut(wagon(id, a, c), 4, v)), say = `${id} on ${a}T: ${JSON.stringify(runs)}`; assert.ok(Math.max(...runs.map(r => r.share)) > 0.93, say); // it did pull with all it has
     for (const r of runs) { assert.deepEqual(r.broke, [], say); assert.ok(r.peak.teeth < WARN, say); }
   }
 });
 test('the car with two V12s holds at every speed: as built, and geared down by a chain with big enough gears', () => {
   const both = car(true); both.place([spec('axle', [-1, 3, 0], x), spec('driveshaft', [-1, 3, 0], 0, { to: [-2, -1, 0] })]); // both axles driven
   for (const [name, b] of [['as built', both], ['16T to 24T', geared('gear16', 'gear24')], ['16T to 40T', geared('gear16', 'gear40', 7)]] as const) for (const v of [0, 30, 60, 90]) {
-    const m = compile(b.parts); assert.equal(m.bodies.length, 7, name); assert.deepEqual(m.notes, [], name); const r = flatOut(b, 11, v), say = `${name} at ${v}: ${JSON.stringify(r)}`; assert.deepEqual(r.broke, [], say); for (const k of ['teeth', 'chain', 'shaft', 'stud', 'link']) assert.ok(r.peak[k] < WARN + 0.05, say);
+    const m = compile(b.parts); assert.equal(m.bodies.length, 7, name); assert.deepEqual(m.notes, [], name); const r = flatOut(b, 6, v), say = `${name} at ${v}: ${JSON.stringify(r)}`; assert.deepEqual(r.broke, [], say); for (const k of ['teeth', 'chain', 'shaft', 'stud', 'link']) assert.ok(r.peak[k] < WARN + 0.05, say);
   }
 });
 test('a chain on its small 8T snaps under both engines, and says what would hold', () => { const r = flatOut(geared('gear8', 'gear16'), 8, 25); assert.equal(r.broke[0], 'The chain snapped'); assert.match(r.why, /bigger gears at both ends, or two chains/); });

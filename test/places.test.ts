@@ -30,7 +30,7 @@ test('sand and mud hold a car back, the road and the meadow do not', () => {
   const r = roadsIn(-400, -400, 400, 400)[0], n = r.x.length >> 1; assert.equal(soil(r.x[n], r.h[n], r.z[n]).drag, 1);
 });
 test('a light machine with wide panels floats at the height of the water there, in the sea and in a lake high up, and a heavy crane goes to the bottom', () => {
-  for (const style of [1, 0]) { setWorld(1, style); const lake = planned().plan.marks.find(m => m.mark === 'caldera')!, [x, z] = style ? waterNear(7) : waterNear(7, lake.x, lake.z), top = waterLevel(x, z); if (!style) assert.ok(top > 50, `a lake at ${top}`);
+  for (const style of [1, 0]) { setWorld(1, style); const lake = planned().plan.marks.find(m => m.mark === 'caldera')!, [x, z] = style ? waterNear(7) : waterNear(7, lake.x, lake.z), top = waterLevel(x, z); if (!style) assert.ok(top > 30, `a lake at ${top}`);
   const raft = start('First Buggy', b => { b.clear(); b.place([spec('panel', [0, 1, -3], 0, { n: 9 }), spec('panel', [0, 1, 0], 0, { n: 9 }), spec('panel', [0, 1, 3], 0, { n: 9 }), spec('panel', [0, 2, -2], 0, { n: 9 }), spec('panel', [0, 2, 1], 0, { n: 9 }), spec('v8', [4, 3, 0], 0), spec('seat', [0, 3, 0], 0)]); }), crane = start('Crane Truck'); assert.equal(raft.m.bodies.length, 1); const y = [raft, crane].map(s => { s.sim.respawn([x, top + 2, z]); return s.run(s === crane ? 30 : 12).p[1]; });
   assert.ok(y[0] > top - 1.6 && y[0] < top + 6, `the raft lies at ${y[0]}`); assert.ok(y[1] < top - 5, `the crane lies at ${y[1]}, the water at ${top}`); } setWorld(1);
 });

@@ -51,7 +51,7 @@ test('short of power every motor gets the same part of it, and pulling away take
 });
 test('the top speed the bench names is what it then does, held back by its packs or not', () => {
   for (const [name, b, by] of [['one pack', car(['fastmotor'], [], { more: packs(1) }), 'packs'], ['two packs', car(['fastmotor'], [], { more: packs(2) }), 'air'], ['twin', car(['twinmotor'], [], { more: packs(1) }), 'revs'], ['two motors', car(['fastmotor', 'fastmotor'], [], { more: packs(2) }), 'packs'], ['a motor in each wheel', quad(1), null]] as const) {
-    const { top } = bench(b).air, r = road(b); r.run(45, { drive: 1 }); assert.ok(Math.abs(top!.speed / r.speed() - 1) < 0.05, `${name}: ${top!.speed} expected, ${r.speed()} driven`); if (by) assert.equal(top!.by, by, name); assert.deepEqual(r.broke, [], name);
+    const { top } = bench(b).air, r = road(b); r.settle(45, { drive: 1 }); assert.ok(Math.abs(top!.speed / r.speed() - 1) < 0.05, `${name}: ${top!.speed} expected, ${r.speed()} driven`); if (by) assert.equal(top!.by, by, name); assert.deepEqual(r.broke, [], name);
   }
 });
 test('a click puts a Hub motor on a beam or a hub with its shaft outwards, and the wheel straight on it', () => {

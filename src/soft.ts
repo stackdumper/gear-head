@@ -1,4 +1,4 @@
-import { DESERT, FOREST, LAKES, MARSH, MEADOW, MOOR, at, lie, sample, wave, world } from './land.ts';
+import { DESERT, FOREST, LAKES, MARSH, MEADOW, MOOR, at, found, lie, sample, tile, wave, world } from './land.ts';
 import type { Byway } from './byways.ts';
 import { bywayAt, bywaysNear, near } from './byways.ts';
 import { here } from './park.ts';
@@ -33,13 +33,13 @@ const N = TILE / STEP + 1, tiles = new Map<number, Soft | null>(); let of = -1;
 export function softTile(i: number, j: number): Soft | null {
   i = turn(i, ROUND / TILE); j = turn(j, ROUND / TILE); if (of !== world()) { tiles.clear(); of = world(); } const k = (i + 0x8000) * 0x10000 + j + 0x8000, old = tiles.get(k); if (old !== undefined) return old; let any = false;
   const x0 = i * TILE, z0 = j * TILE, deep = new Float32Array(N * N), sand = new Uint8Array(N * N);
-  if (Math.max(Math.abs(x0 + TILE / 2), Math.abs(z0 + TILE / 2)) > SIZE / 2) { const list = [...new Set([0, TILE].flatMap(a => [0, TILE].flatMap(b => bywaysNear(x0 + a, z0 + b))))];
-    for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) { const x = x0 + a * STEP, z = z0 + b * STEP, h = sample(x, z, STEP, false); lie(); const d = soften(x, z, h, list); if (d) { any = true; deep[a * N + b] = d; sand[a * N + b] = at.sand; } } }
+  if (Math.max(Math.abs(x0 + TILE / 2), Math.abs(z0 + TILE / 2)) > SIZE / 2) { const high = new Float32Array(N * N), water = new Float32Array(N * N); let wet = false; const list = [...new Set([0, TILE].flatMap(a => [0, TILE].flatMap(b => bywaysNear(x0 + a, z0 + b))))];
+    for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) { const x = x0 + a * STEP, z = z0 + b * STEP, h = sample(x, z, STEP, false), k = a * N + b; high[k] = h; water[k] = at.water; if (at.water > high[k]) wet = true; lie(); const d = soften(x, z, h, list); if (d) { any = true; deep[k] = d; sand[k] = at.sand; } } found(i, j, high, water, wet); }
   if (tiles.size >= 260) for (const q of [...tiles.keys()].slice(0, 80)) tiles.delete(q);
   const t = any ? { deep, sand } : null; tiles.set(k, t); return t;
 }
 /** Firm ground, as the physics lays it: the land less what is soft on top. */
-export function bed(i: number, j: number, h: Float32Array): Float32Array { const t = softTile(i, j); return t ? h.map((y, k) => y - t.deep[k]) : h; }
+export function bed(i: number, j: number): Float32Array { const t = softTile(i, j), h = tile(i, j); return t ? h.map((y, k) => y - t.deep[k]) : h; }
 /** How deep it is soft at this spot, on the same triangles as the ground; `spot.sand` says what of. */
 export const spot = { sand: false };
 export function softAt(x: number, z: number): number {

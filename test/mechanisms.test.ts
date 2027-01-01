@@ -29,6 +29,11 @@ test('actuator extends to its stop and returns', () => {
   const go = (sec: number, a: number) => { for (let i = 0; i < sec * 120; i++) sim.step({ ...idle(), a }); return sim.joints[0].value; };
   const out = go(3, 1); assert.ok(out > 2.2 && out < 2.7, `out ${out}`); const back = go(3, -1); assert.ok(back < 0.3 && back > -0.2, `back ${back}`);
 });
+test('what lies still and is then hit is drawn from where it lay to where it is, and not from where it first lay', () => {
+  const s = start('First Buggy'), { sim } = s, i = sim.props.findIndex(p => p.def.kind === 'ball'), b = sim.props[i].body!, at = () => { const p = b.translation(); return [p.x, p.y, p.z]; };
+  for (let k = 0; k < 40 && !b.isSleeping(); k++) s.run(0.5); assert.ok(b.isSleeping(), 'it comes to rest'); s.run(0.1); sim.alpha = 0;
+  for (const v of [4, -3]) { b.setLinvel({ x: v, y: 0, z: 0 }, true); for (let k = 0; k < 30; k++) { const was = at(); sim.step(idle()); assert.deepEqual(sim.propPose(i).p, was); } }
+});
 test('the ground you see is the ground you drive on', () => {
   const sim = new Sim(RAPIER);
   for (let i = 0; i < 2000; i++) {

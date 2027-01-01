@@ -47,7 +47,7 @@ export function topSpeed(m: Machine, D: Drive, all: Turning[], fwd: V3, b: Balan
   for (let gear = 1; gear <= Math.max(1, ...gears); gear++) {
     const test = new Drive(m); for (const [k, v] of D.clutches) test.clutches.set(k, v); for (const p of m.parts) if (boxOf(p)) test.gears.set(p.uid, boxOf(p)!.by === 'low' ? range : gear); test.solid = new Set(D.solid); test.loosen(); test.rebuild(); if (!test.dof) return null;
     const ran = settle(m, test, engines, test => {
-    const { N, dof } = test, h = 1 / 20, q = new Float64Array(dof), row = (n: number) => { const r = test.respond(n); return { J: N[n], r, k: N[n].reduce((s, x, i) => s + x * r[i], 0) }; }, spin = (r: { J: number[] }) => { let s = 0; for (let i = 0; i < dof; i++) s += r.J[i] * q[i]; return s; }, turn = (r: { r: number[] }, l: number) => { for (let i = 0; i < dof; i++) q[i] += r.r[i] * l; };
+    const { N, dof } = test, h = 1 / 20, q = new Float64Array(dof), row = (n: number) => { const r = test.respond(n); return { J: N[n], r, k: N[n].reduce((s, x, i) => s + x * r[i], 0) }; }, spin = (r: { J: number[] }) => { let s = 0; for (let i = 0; i < dof; i++) s += r.J[i] * q[i]; return s; }, turn = (r: { r: readonly number[] }, l: number) => { for (let i = 0; i < dof; i++) q[i] += r.r[i] * l; };
     const runs = engines.map(e => row(e.node)), rubs = m.nodes.map((_, n) => row(n)), rolls = wheels.map(w => row(w.node)), blades = fans.map(f => row(f.node)); let v = flying ? slow * 1.5 : 0, was = v, give = 0; const lw = wheels.map(() => 0), on = m.nodes.map(() => 0);
     const air = fans.map(() => 0), le = engines.map(() => 0);
     for (let t = 0; t < 3000; t++) {

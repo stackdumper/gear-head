@@ -7,6 +7,10 @@ import { PARTS } from '../src/parts.ts';
 import type { Input } from '../src/sim.ts';
 import { H, Sim, idle } from '../src/sim.ts';
 await RAPIER.init();
+/** How many milliseconds this takes each time, when nothing else gets in the way: the best of `rounds` goes of `times` each. So it says something about the code, and not about what else the computer is busy with. */
+export function quickest(rounds: number, times: number, what: (i: number) => void) { let best = Infinity; for (let r = 0; r < rounds; r++) { const t = performance.now(); for (let i = 0; i < times; i++) what(i); best = Math.min(best, (performance.now() - t) / times); } return best; }
+/** From here on chance always falls the same way. */
+export function luck(seed = 1) { let s = seed; Math.random = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export const start = (name: string, change?: (b: Build) => void) => {
   const b = new Build(); b.load(EXAMPLES.find(e => e.name === name)!.json()); change?.(b);
   const sim = new Sim(RAPIER), m = compile(b.parts);
@@ -17,10 +21,10 @@ export const start = (name: string, change?: (b: Build) => void) => {
     return main();
   };
   const speed = () => { const v = sim.bodies[m.main].linvel(); return Math.hypot(v.x, v.z); };
-  /** Puts it on a flat, endless track high above the meadow, where nothing stands in the way. */
-  const track = () => {
-    sim.world.createCollider(RAPIER.ColliderDesc.cuboid(4000, 1, 4000).setTranslation(0, 99, 0).setCollisionGroups((1 << 16) | 0xffff)); sim.world.step();
-    sim.spawn(m, [0, 100 + liftNeeded(b.parts) + 0.02, 0]);
+  /** Puts it on a flat, endless track high above the meadow, where nothing stands in the way; who goes far has to be higher than the hills. */
+  const track = (high = 100) => {
+    sim.world.createCollider(RAPIER.ColliderDesc.cuboid(4000, 1, 4000).setTranslation(0, high - 1, 0).setCollisionGroups((1 << 16) | 0xffff)); sim.world.step();
+    sim.spawn(m, [0, high + liftNeeded(b.parts) + 0.02, 0]);
   };
   return { b, m, sim, run, main, speed, track };
 };
