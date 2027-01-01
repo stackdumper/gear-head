@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { DIRTY, GRIME, SPLATTER } from './grime.ts';
 import { thin } from './scenery.ts';
+import { look, markOf } from './stage.ts';
 
 /** Many small meshes drawn as one. Each keeps its place in the scene, which is read every frame, but a machine of 300 pieces costs one draw call and not 300. */
 interface Lean { at: Float32Array; up: Float32Array; ix: Uint32Array; mid: THREE.Vector3; r: number }
@@ -34,10 +36,11 @@ const skinOf = (o: THREE.Object3D): Skin | null => {
 };
 
 export class Weld {
-  mesh: THREE.Mesh; private pieces: THREE.Mesh[] = []; private leans: Lean[] = []; private data = new Float32Array(0); private table = { value: null as THREE.DataTexture | null };
+  mesh: THREE.Mesh; private pieces: THREE.Mesh[] = []; private leans: Lean[] = []; private data = new Float32Array(0); /** where each piece is and how far it reaches */ private reach = new Float64Array(0); /** how each skin looked at the last reading, and which piece wears which */ private skins: { m: Skin; was: number[] }[] = []; private wears: (Skin | null)[] = []; private dyed = false; private read = -1; private table = { value: null as THREE.DataTexture | null };
   /** Another colour over a piece: red, green, blue and how much of it. Null for none. */
   dye: Float32Array | null = null;
-  constructor(see = false, side: THREE.Side = THREE.FrontSide) {
+  /** `soils`: mud sticks to it; see grime.ts. */
+  constructor(see = false, side: THREE.Side = THREE.FrontSide, soils = false) {
     const dress = (s: THREE.WebGLProgramParametersWithUniforms, seen = true) => { // a shadow needs only the shape
       s.uniforms.pieces = this.table;
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
@@ -50,11 +53,12 @@ export class Weld {
     };
     const m = new THREE.MeshStandardMaterial({ side }), d = new THREE.MeshDepthMaterial();
     m.onBeforeCompile = s => {
-      dress(s); if (see) thin(s);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSkin; varying vec3 vGlow;').replace('#include <color_fragment>', 'diffuseColor.rgb = vSkin.rgb;')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fract(vSkin.a);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = floor(vSkin.a) * .01;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vGlow;');
+      dress(s); if (see) thin(s); const mud = (yes: string, no = '') => (soils ? yes : no);
+      if (soils) { Object.assign(s.uniforms, GRIME); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float low, high; uniform vec3 base, up; varying vec3 vOn; varying float vDirt;').replace('#include <project_vertex>', `vOn = position; vDirt = ${DIRTY.replace('SPOT', 'vec3(ra.w, rb.w, rc.w)')};\n#include <project_vertex>`); }
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vSkin; varying vec3 vGlow; ${mud(`varying vec3 vOn; varying float vDirt; ${SPLATTER}`)}`).replace('#include <color_fragment>', `diffuseColor.rgb = vSkin.rgb; ${mud('float mud = splatter(vOn, vDirt); if (mud > 0.) diffuseColor.rgb = mix(diffuseColor.rgb, mudColor(vOn), mud);')}`)
+        .replace('#include <roughnessmap_fragment>', `float roughnessFactor = ${mud('mix(fract(vSkin.a), .95 - .3 * (1. - dry), mud)', 'fract(vSkin.a)')};`).replace('#include <metalnessmap_fragment>', `float metalnessFactor = floor(vSkin.a) * .01${mud(' * (1. - mud)')};`).replace('#include <emissivemap_fragment>', `totalEmissiveRadiance = vGlow${mud(' * (1. - mud * .7)')};`);
     };
-    d.onBeforeCompile = s => dress(s, false); m.customProgramCacheKey = () => `weld${see}`; d.customProgramCacheKey = () => 'weldshade';
+    d.onBeforeCompile = s => dress(s, false); m.customProgramCacheKey = () => `weld${see}${soils}`; d.customProgramCacheKey = () => 'weldshade';
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), m); this.mesh.customDepthMaterial = d; this.mesh.castShadow = this.mesh.receiveShadow = true; this.mesh.visible = false; this.mesh.matrixAutoUpdate = false;
   }
   /** Take these over: from now on they are drawn by this mesh, wherever they are moved to. */
@@ -65,30 +69,40 @@ export class Weld {
     this.leans.forEach((l, i) => { at.set(l.at, v * 3); up.set(l.up, v * 3); who.fill(i, v, v += l.at.length / 3); const from = v - l.at.length / 3; for (const x of l.ix) ix[k++] = x + from; });
     this.mesh.geometry.dispose(); const g = this.mesh.geometry = new THREE.BufferGeometry(); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
     g.setAttribute('position', new THREE.BufferAttribute(at, 3)).setAttribute('normal', new THREE.BufferAttribute(up, 3)).setAttribute('piece', new THREE.BufferAttribute(who, 1)).setIndex(new THREE.BufferAttribute(ix, 1));
-    this.table.value?.dispose(); this.data = new Float32Array(Math.max(1, pieces.length) * WIDE); this.table.value = new THREE.DataTexture(this.data, TEXELS, Math.max(1, pieces.length), THREE.RGBAFormat, THREE.FloatType);
+    this.table.value?.dispose(); this.data = new Float32Array(Math.max(1, pieces.length) * WIDE); this.reach = new Float64Array(pieces.length * 4); this.wears = []; this.skins = []; this.table.value = new THREE.DataTexture(this.data, TEXELS, Math.max(1, pieces.length), THREE.RGBAFormat, THREE.FloatType);
     for (const o of pieces) o.layers.disableAll(); this.sync();
   }
-  /** Read where every piece is now and what it looks like. Says whether anything changed. */
-  sync(): boolean {
-    const d = this.data, f = Math.fround; let changed = false, any = false, x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
-    for (let i = 0; i < this.pieces.length; i++) {
-      const o = this.pieces[i], e = o.matrixWorld.elements, m = o.material as Skin, t = i * WIDE; let seen = true;
-      for (let q: THREE.Object3D | null = o; q; q = q.parent) if (!q.visible) { seen = false; break; }
-      if (!seen) { if (d[t] || d[t + 1] || d[t + 2]) { d.fill(0, t, t + 12); changed = true; } continue; } // shrunk to nothing
+  /** Has any skin another look than at the last reading? */
+  private repainted(): boolean {
+    let other = false; for (const { m, was } of this.skins) { const now = [m.color.r, m.color.g, m.color.b, m.emissive.r, m.emissive.g, m.emissive.b, m.emissiveIntensity, m.metalness, m.roughness]; for (let i = 0; i < 9; i++) if (was[i] !== now[i]) { was[i] = now[i]; other = true; } } return other;
+  }
+  /** Read where every piece is now and what it looks like. Says whether anything changed. `settled`: the stage has just been through the scene, so what it did not touch need not be read again. */
+  sync(settled = false): boolean {
+    const d = this.data, f = Math.fround, { pieces, reach, wears } = this, since = settled ? this.read : -1, paint = this.repainted() || this.dyed || !!this.dye || since < 0; let changed = false, any = false, stirred = since < 0;
+    for (let i = 0; i < pieces.length; i++) {
+      const o = pieces[i], t = i * WIDE, k = settled ? markOf(o) : undefined; let seen = true;
+      if (k) seen = k.seen === look; else for (let q: THREE.Object3D | null = o; q; q = q.parent) if (!q.visible) { seen = false; break; }
+      if (!seen) { if (d[t] || d[t + 1] || d[t + 2]) { d.fill(0, t, t + 12); changed = stirred = true; } reach[i * 4 + 3] = -1; wears[i] = null; continue; } // shrunk to nothing
       any = true;
-      if (d[t] !== f(e[0]) || d[t + 1] !== f(e[4]) || d[t + 2] !== f(e[8]) || d[t + 3] !== f(e[12]) || d[t + 4] !== f(e[1]) || d[t + 5] !== f(e[5]) || d[t + 6] !== f(e[9]) || d[t + 7] !== f(e[13]) || d[t + 8] !== f(e[2]) || d[t + 9] !== f(e[6]) || d[t + 10] !== f(e[10]) || d[t + 11] !== f(e[14])) {
-        for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d[t + r * 4 + c] = e[c * 4 + r]; changed = true;
+      if (!k || k.moved > since || reach[i * 4 + 3] < 0) {
+        const e = o.matrixWorld.elements; stirred = true;
+        if (d[t] !== f(e[0]) || d[t + 1] !== f(e[4]) || d[t + 2] !== f(e[8]) || d[t + 3] !== f(e[12]) || d[t + 4] !== f(e[1]) || d[t + 5] !== f(e[5]) || d[t + 6] !== f(e[9]) || d[t + 7] !== f(e[13]) || d[t + 8] !== f(e[2]) || d[t + 9] !== f(e[6]) || d[t + 10] !== f(e[10]) || d[t + 11] !== f(e[14])) {
+          for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) d[t + r * 4 + c] = e[c * 4 + r]; changed = true;
+        }
+        const { mid, r } = this.leans[i], b = i * 4; reach[b] = e[0] * mid.x + e[4] * mid.y + e[8] * mid.z + e[12]; reach[b + 1] = e[1] * mid.x + e[5] * mid.y + e[9] * mid.z + e[13]; reach[b + 2] = e[2] * mid.x + e[6] * mid.y + e[10] * mid.z + e[14];
+        reach[b + 3] = r * Math.sqrt(Math.max(e[0] ** 2 + e[1] ** 2 + e[2] ** 2, e[4] ** 2 + e[5] ** 2 + e[6] ** 2, e[8] ** 2 + e[9] ** 2 + e[10] ** 2));
       }
-      const dye = this.dye, D = i * 4, much = dye ? dye[D + 3] : 0, u = 1 - much, c = m.color, cr = much ? c.r * u + dye![D] * much : c.r, cg = much ? c.g * u + dye![D + 1] * much : c.g, cb = much ? c.b * u + dye![D + 2] * much : c.b, g = m.emissive, k = m.emissiveIntensity * u, a = Math.round(m.metalness * 100) + Math.min(0.98, Math.max(0.02, m.roughness));
-      if (d[t + 12] !== f(cr) || d[t + 13] !== f(cg) || d[t + 14] !== f(cb) || d[t + 15] !== f(a) || d[t + 16] !== f(g.r * k) || d[t + 17] !== f(g.g * k) || d[t + 18] !== f(g.b * k)) {
-        d[t + 12] = cr; d[t + 13] = cg; d[t + 14] = cb; d[t + 15] = a; d[t + 16] = g.r * k; d[t + 17] = g.g * k; d[t + 18] = g.b * k; changed = true;
+      const m = o.material as Skin; if (!paint && wears[i] === m) continue; if (wears[i] !== m) { wears[i] = m; if (!this.skins.some(s => s.m === m)) this.skins.push({ m, was: [] }); }
+      const dye = this.dye, D = i * 4, much = dye ? dye[D + 3] : 0, u = 1 - much, c = m.color, cr = much ? c.r * u + dye![D] * much : c.r, cg = much ? c.g * u + dye![D + 1] * much : c.g, cb = much ? c.b * u + dye![D + 2] * much : c.b, g = m.emissive, glow = m.emissiveIntensity * u, a = Math.round(m.metalness * 100) + Math.min(0.98, Math.max(0.02, m.roughness));
+      if (d[t + 12] !== f(cr) || d[t + 13] !== f(cg) || d[t + 14] !== f(cb) || d[t + 15] !== f(a) || d[t + 16] !== f(g.r * glow) || d[t + 17] !== f(g.g * glow) || d[t + 18] !== f(g.b * glow)) {
+        d[t + 12] = cr; d[t + 13] = cg; d[t + 14] = cb; d[t + 15] = a; d[t + 16] = g.r * glow; d[t + 17] = g.g * glow; d[t + 18] = g.b * glow; changed = true;
       }
-      const { mid, r } = this.leans[i], R = r * Math.sqrt(Math.max(e[0] ** 2 + e[1] ** 2 + e[2] ** 2, e[4] ** 2 + e[5] ** 2 + e[6] ** 2, e[8] ** 2 + e[9] ** 2 + e[10] ** 2));
-      const x = e[0] * mid.x + e[4] * mid.y + e[8] * mid.z + e[12], y = e[1] * mid.x + e[5] * mid.y + e[9] * mid.z + e[13], z = e[2] * mid.x + e[6] * mid.y + e[10] * mid.z + e[14];
-      x0 = Math.min(x0, x - R); y0 = Math.min(y0, y - R); z0 = Math.min(z0, z - R); x1 = Math.max(x1, x + R); y1 = Math.max(y1, y + R); z1 = Math.max(z1, z + R);
     }
-    this.mesh.visible = any; if (!any) return changed;
-    const s = this.mesh.geometry.boundingSphere!; s.center.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); s.radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2;
+    this.dyed = !!this.dye; this.read = settled ? look : -1; this.mesh.visible = any; if (!any) return changed;
+    if (stirred) {
+      let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9; for (let b = 0; b < reach.length; b += 4) { const R = reach[b + 3]; if (R < 0) continue; const x = reach[b], y = reach[b + 1], z = reach[b + 2]; x0 = Math.min(x0, x - R); y0 = Math.min(y0, y - R); z0 = Math.min(z0, z - R); x1 = Math.max(x1, x + R); y1 = Math.max(y1, y + R); z1 = Math.max(z1, z + R); }
+      const s = this.mesh.geometry.boundingSphere!; s.center.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); s.radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2;
+    }
     if (changed) this.table.value!.needsUpdate = true; return changed;
   }
 }

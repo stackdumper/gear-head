@@ -67,7 +67,7 @@ test('it flies level by itself with the help, and only answers the keys without'
   const kept: Record<string, unknown> = {}, open = () => new Settings((k, v) => { kept[k] = v; }, (k, d) => (kept[k] as boolean) ?? d, () => {}), a = open(); assert.equal(a.level, true); a.list().find(s => s[0] === 'Flying help')![3](false); assert.equal(open().level, false);
 });
 test('a propeller never gives more than its shaft puts in, at any speed, either way round', () => {
-  for (const id of ['prop', 'propL']) for (const tune of [0, 1, 2, 3, 4, 5]) for (let w = -90; w <= 90; w += 15) for (let v = -60; v <= 100; v += 20) { const p = propeller(PARTS[id].prop!, tune, w, v), put = p.stiff * (w - p.free) * w; assert.ok(p.thrust * v <= put + 1e-6, `${id} ${tune} at ${w}, ${v}: ${p.thrust * v} from ${put}`); }
+  for (const id of ['prop', 'propL']) for (const tune of [0, 1, 2, 3, 4, 5, 6, 7]) for (let w = -90; w <= 90; w += 15) for (let v = -60; v <= 100; v += 20) { const p = propeller(PARTS[id].prop!, tune, w, v), put = p.stiff * (w - p.free) * w; assert.ok(p.thrust * v <= put + 1e-6, `${id} ${tune} at ${w}, ${v}: ${p.thrust * v} from ${put}`); }
 });
 test('thrust grows with the square of the turning, fades with airspeed, and a steeper blade keeps it longer', () => {
   const t = (w: number, v: number, tune = 0) => propeller(PARTS.propL.prop!, tune, w, v).thrust; assert.ok(t(30, 0) / t(15, 0) > 3.4 && t(30, 0) / t(15, 0) < 4.2); assert.ok(t(40, 15) < t(40, 0) * 0.8 && t(40, 60) < 0); assert.equal(t(40, 0, 1), -t(40, 0)); assert.ok(t(40, 30, 4) > t(40, 30) && t(40, 30) > t(40, 30, 2));

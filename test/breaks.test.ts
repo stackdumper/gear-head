@@ -9,7 +9,7 @@ import { LANTERNS, TREES, groundAt, treeSize } from '../src/world.ts';
 import { start } from './util.ts';
 
 /** Rolls a machine at something on the bench deck: how fast it went just before and just after. */
-function hit(name: string, fast: number, what: Kind | 'oak' | 'nothing') {
+function hit(name: string, fast: number, what: Exclude<Kind, 'rock'> | 'oak' | 'nothing') {
   const s = start(name), { sim } = s; s.run(1); const x = 9;
   if (what === 'oak') sim.breaks.put(treeStand(x, 0, 0, 2.4, 0, 0, 0, 1, 6)); else if (what === 'tree') sim.breaks.put(treeStand(x, 0, 0, 0.95, 0, 0, 0, 0.4, 3)); else if (what !== 'nothing') sim.breaks.put(plainStand(what, x, 0, 0, Math.PI * 0, what === 'fence' ? [0.15, 0.95, 1.6] : [0.16, 3.2, 0]));
   for (const b of sim.bodies) b.setLinvel({ x: fast, y: 0, z: 0 }, true); let most = 0, last = fast; s.run(0.8, {}, () => { const v = sim.bodies[s.m.main].linvel().x; most = Math.max(most, last - v); last = v; }); return { sim, v: last, x: s.main().p[0], most };

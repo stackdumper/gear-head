@@ -1,7 +1,7 @@
 import type { V3 } from './math.ts';
 import { ROTS, add, apply, axisOf, dot, eq, key, len, mul, sub } from './math.ts';
 import type { Build, Part, PartSpec } from './build.ts';
-import { cells, defOf, dirOf, discRadius, meshes, spec } from './build.ts';
+import { cells, defOf, dirOf, discRadius, halfStuds, meshes, midOf, spec } from './build.ts';
 import type { Machine } from './drivetrain.ts';
 import { compile } from './drivetrain.ts';
 import type { Hit, Ray } from './placement.ts';
@@ -88,8 +88,8 @@ function touches(s: Strand, p: PartSpec): boolean {
   const def = defOf(p), a = axisOf(dirOf(p)), GAP = 0.09;
   if (def.layer === 'link') return false;
   if (def.layer === 'spin') {
-    const r = discRadius(def), w = def.wheel ? 0.42 : 0.25;
-    return nearest(s, x => { const o = sub(x, p.pos), h = Math.max(0, Math.abs(o[a]) - w); o[a] = 0; return Math.hypot(h, Math.max(0, len(o) - r)); }) < GAP;
+    const r = discRadius(def), w = def.wheel ? 0.42 + halfStuds(p) : 0.25, mid = midOf(p);
+    return nearest(s, x => { const o = sub(x, mid), h = Math.max(0, Math.abs(o[a]) - w); o[a] = 0; return Math.hypot(h, Math.max(0, len(o) - r)); }) < GAP;
   }
   const e: V3 = def.layer === 'axle' ? [0.18, 0.18, 0.18] : [0.42, 0.42, 0.42]; if (def.layer === 'axle') e[a] = 0.5;
   return cells(p).some(c => nearest(s, x => toBox(x, c, e)) < GAP);

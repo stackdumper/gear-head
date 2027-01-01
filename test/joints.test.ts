@@ -11,6 +11,7 @@ import { PARTS, orientations } from '../src/parts.ts';
 import { pick, propose } from '../src/placement.ts';
 import { proposeShock } from '../src/shock.ts';
 import type { Input } from '../src/sim.ts';
+import { DECK } from '../src/world.ts';
 import { Sim, idle } from '../src/sim.ts';
 import { steeringSense } from '../src/steering.ts';
 import { RAPIER, start } from './util.ts';
@@ -28,7 +29,7 @@ const gap = (sim: Sim) => Math.max(0, ...sim.joints.filter(j => j.j.kind !== 'sl
 
 test('the homemade front end feels like the ready-made one', () => {
   const drive = (name: string) => {
-    const s = start(name); s.run(4); const a = s.main(); s.run(10); const b = s.main(), creep = Math.hypot(...sub(a.p, b.p));
+    const s = start(name); s.track(); s.run(4); const a = s.main(); s.run(10); const b = s.main(), creep = Math.hypot(...sub(a.p, b.p));
     s.run(3, { drive: 1 }); const c = s.main(), h = heading(c.q); s.run(1.5, { drive: 1, steer: 1 });
     return { creep, far: c.p[0] - b.p[0], drift: Math.abs(c.p[2] - b.p[2]), left: heading(s.main().q) - h, gap: gap(s.sim) };
   };
@@ -59,7 +60,7 @@ test('a locked differential pulls out a car with one wheel on ice; an open one d
   const open = far(false), locked = far(true); assert.ok(open < 0.5, `open went ${open}`); assert.ok(locked > 7, `locked went ${locked}`);
 });
 test('it also helps in the real meadow, hung up on the edge of the deck', () => {
-  const far = (lock: boolean) => { const s = start('Diff Lock Buggy'); if (lock) s.sim.toggleClutch('v'); s.sim.respawn([18.5, 0.9, 8.5], 2.4); s.run(1.5); const a = s.main().p; s.run(4, { drive: 1 }); const b = s.main().p; return Math.hypot(b[0] - a[0], b[2] - a[2]); };
+  const far = (lock: boolean) => { const s = start('Diff Lock Buggy'); if (lock) s.sim.toggleClutch('v'); s.sim.respawn([0, 0.9, DECK.hz + 2], 2.4); s.run(1.5); const a = s.main().p; s.run(4, { drive: 1 }); const b = s.main().p; return Math.hypot(b[0] - a[0], b[2] - a[2]); };
   const open = far(false), locked = far(true); assert.ok(open < 1.5, `open went ${open}`); assert.ok(locked > 8, `locked went ${locked}`);
 });
 test('the Diff Lock Buggy differential still works while unlocked, and the clutch choice survives being set upright', () => {

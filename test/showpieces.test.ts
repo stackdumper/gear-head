@@ -10,6 +10,7 @@ import { pick, propose } from '../src/placement.ts';
 import { PARTS } from '../src/parts.ts';
 import type { Input } from '../src/sim.ts';
 import { GRAVITY, H, Sim, idle } from '../src/sim.ts';
+import { setWorld } from '../src/land.ts';
 import { rated } from '../src/power.ts';
 import { groundAt } from '../src/world.ts';
 import { RAPIER, start } from './util.ts';
@@ -69,11 +70,12 @@ test('fighter plane: takes off, climbs, turns both ways, and levels out', () => 
   const right = turn(-1); assert.ok(right < -0.8, `right ${right}`);
 });
 test('fighter plane: takes off on the throttle alone, and lands itself when you let go', () => {
+  setWorld(6); // a world with no tree where it comes down
   const w = start('Mallard Mk I'); w.run(1); w.run(4.5, { drive: 1 }); assert.ok(seen(w).high > 2.5 && !seen(w).down, `only ${seen(w).high} up`);
-  const s = start('Mallard Mk I'); s.run(1); s.run(5, { drive: 1, a: 1 }); s.run(6, { drive: 1, steer: 1 }); assert.ok(seen(s).high > 8);
+  const s = start('Mallard Mk I'); s.run(1); s.run(5, { drive: 1, a: 1 }); s.run(5.5, { drive: 1, steer: 1 }); assert.ok(seen(s).high > 8);
   let sink = 0; for (let t = 0; t < 25 && seen(s).down < 2; t += 0.1) { sink = seen(s).sink; s.run(0.1); }
   assert.ok(seen(s).down >= 2, 'comes back down'); assert.ok(sink < 7, `touches down gently, sank at ${sink}`);
-  s.run(4, { brake: true }); assert.ok(seen(s).up > 0.85, 'the right way up'); assert.ok(seen(s).v < 1, 'stops');
+  s.run(4, { brake: true }); assert.ok(seen(s).up > 0.85, 'the right way up'); assert.ok(seen(s).v < 1, 'stops'); setWorld(1);
 });
 test('fighter plane dives with F, pulls out again, and flies on level with nothing but the throttle', () => {
   const s = start('Mallard Mk I'); s.run(9, { drive: 1, a: 1 }); s.run(1.2, { drive: 1, a: -1 }); assert.ok(seen(s).climb < -0.1, `nose ${seen(s).climb}`);

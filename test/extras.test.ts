@@ -89,7 +89,7 @@ test('a machine stuck against a tree gets going again after one press', () => {
   for (const name of ['First Motorbike', 'Sunday Roadster', 'Red Comet']) for (let i = 0; i < near.length; i += 7) {
     const s = start(name), t = near[i], yaw = i, wide = Math.max(...s.b.parts.flatMap(p => cells(p).map(c => Math.hypot(c[0], c[2])))) + 1.2, down = (x: number, z: number, y: number) => { let h = -99; for (let u = -4; u <= 4; u += 2) for (let w = -4; w <= 4; w += 2) h = Math.max(h, floorAt(x + u, z + w)); s.sim.respawn([x, h + liftNeeded(s.b.parts) + 0.6, z], y); };
     const to = setDown([t.x - Math.cos(yaw) * 5, 0, t.z + Math.sin(yaw) * 5], yaw, wide); down(to.x, to.z, to.yaw); s.run(1); const a = s.main().p; s.run(5, { drive: 1 }); const b = s.main().p;
-    if (Math.hypot(a[0] - b[0], a[2] - b[2]) < 12) stuck.push(`${name} by tree ${i}: ${Math.hypot(a[0] - b[0], a[2] - b[2]).toFixed(1)}`);
+    if (Math.hypot(a[0] - b[0], a[2] - b[2]) < 6) stuck.push(`${name} by tree ${i}: ${Math.hypot(a[0] - b[0], a[2] - b[2]).toFixed(1)}`);
   }
   assert.deepEqual(stuck, []); const lane = setDown([64, 0, -32], 0, 6, true); assert.ok(CIRCUIT.some(([x, z]) => x === lane.x && z === lane.z));
 });

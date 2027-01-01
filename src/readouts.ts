@@ -28,7 +28,7 @@ interface World {
   best: () => Record<string, number>; keep: (key: string, value: unknown) => void;
 }
 /** The shaft a part is about: for a gearbox or a differential, the one that comes out. */
-const shaftOf = (p: Part) => { const d = defOf(p); return !d.shafts.length ? -1 : d.engine || d.joint || d.shafts.length === 1 ? 0 : 1; };
+const shaftOf = (p: Part) => { const d = defOf(p); return !d.shafts.length ? -1 : d.engine || d.joint || d.wheel || d.shafts.length === 1 ? 0 : 1; };
 const forward = (parts: Part[]): V3 => { const s = parts.find(p => p.id === 'seat'); return s ? dirOf(s) : [1, 0, 0]; };
 
 /** Quiet instruments: what the engines give, what a shaft does, and where the weight is. Off until asked for. */
@@ -49,7 +49,7 @@ export class Readouts {
     this.marker = this.ball(); this.marker.add(this.disc('lift', '#2f8fd0', 'M32 14L46 32H37V49H27V32H18z'), this.disc('drag', '#d2691e', 'M14 32L32 18V27H49V37H32V46z')); w.scene.add(this.marker); this.show();
   }
   /** The black and white ball that engineers draw where the weight is, with a line down to the ground. */
-  private ball() {
+  ball() {
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
     for (let k = 0; k < 4; k++) { g.beginPath(); g.moveTo(32, 32); g.arc(32, 32, 28, (k * Math.PI) / 2, ((k + 1) * Math.PI) / 2); g.fillStyle = k % 2 ? '#fff' : '#1d2a33'; g.fill(); } g.beginPath(); g.arc(32, 32, 28, 0, 7); g.lineWidth = 6; g.strokeStyle = '#ffc22e'; g.stroke();
     const o = new THREE.Group(), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true })); s.scale.setScalar(0.95); s.renderOrder = 9;

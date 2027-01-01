@@ -121,7 +121,7 @@ export const DOING: Record<Doing, string> = { locked: 'Locked', locking: 'Lockin
 /** What the bench has to say: only about one that can never pass drive the way it sits, once the machine stands on its wheels or has none. */
 export function freewheelNotes(m: Machine): Machine['notes'] {
   const all = oneWays(m); if (!all.length) return []; const gears = new Drive(m).gears, out: Machine['notes'] = [];
-  const at = (f: (p: Part) => unknown) => new Set(m.parts.filter(p => defOf(p).shafts.length && f(p)).map(p => m.shaft(p.uid, 0))), engines = at(p => defOf(p).engine), work = at(p => defOf(p).wheel || defOf(p).prop || defOf(p).joint), any = (r: Map<number, number>, s: Set<number>) => [...r.keys()].some(n => s.has(n)); if (!engines.size) return out;
+  const at = (f: (p: Part) => unknown) => new Set(m.parts.filter(p => defOf(p).shafts.length && f(p)).map(p => m.shaft(p.uid, 0))), engines = at(p => defOf(p).engine), work = at(p => defOf(p).wheel || defOf(p).prop || defOf(p).joint || m.racks.some(k => k.gear === p)), any = (r: Map<number, number>, s: Set<number>) => [...r.keys()].some(n => s.has(n)); if (!engines.size) return out;
   const wheels = m.parts.filter(p => defOf(p).wheel && !m.nodes[m.shaft(p.uid, 0)].loose).length, early = wheels > 0 && (wheels < 3 || !!balance(m.parts, p => !!m.nodes[m.shaft(p.uid, 0)]?.loose).falls);
   for (const f of all) {
     const uid = f.part.uid, say = (text: string) => out.push({ uid, text }), near = reached(m, gears, f.into, -1, uid), far = reached(m, gears, f.out, 0, uid);

@@ -10,8 +10,8 @@ import type { PartDef } from './parts.ts';
  * Every shape stands with its high corner at the origin, runs down along X (and corners along Z too), and is `n` studs long,
  * `high` and `wide`.
  */
-export type Kind = 'box' | 'sheet' | 'slope' | 'out' | 'in' | 'curve' | 'dome' | 'round';
-export interface Shape { kind: Kind; /** the most it can be */ high: number; wide: number; /** height and width when first picked up */ size: [number, number]; /** an axle can run through it */ holes?: boolean }
+export type Kind = 'box' | 'sheet' | 'slope' | 'out' | 'in' | 'curve' | 'dome' | 'round' | 'cone';
+export interface Shape { kind: Kind; /** the most it can be */ high: number; wide: number; /** height and width when first picked up */ size: [number, number]; /** an axle can run through it */ holes?: boolean; /** the only thicknesses there are: odd ones, so that all have a middle stud */ only?: number[] }
 export type Size = [n: number, high: number, wide: number];
 export interface Side { at: V3[]; /** points outwards */ n: V3; d: number; /** part of something round, over which the air stays close */ soft: boolean }
 export interface Solid { faces: Side[]; points: V3[] }
@@ -37,6 +37,8 @@ function solid(size: Size, list: V3[][], soft: (i: number) => boolean = () => fa
 function prism(size: Size, line: V3[], by: V3, soft?: (edge: number) => boolean): Solid {
   const far = line.map(v => add(v, by)); return solid(size, [line, far, ...line.map((v, i) => { const j = (i + 1) % line.length; return [v, line[j], far[j], far[i]]; })], soft && (i => i > 1 && soft(i - 2)));
 }
+/** Where a nose is cut into rings, as parts of its length, and how thick it still is there. */
+const CONE = [0, 0.3, 0.55, 0.75, 0.9, 1], taper = (t: number) => 1 - t ** 1.8;
 function skins(kind: Kind, size: Size): { skin: Solid; solids: Solid[] } {
   const [L, H, W] = size, one = (s: Solid) => ({ skin: s, solids: [s] }), round = Array.from({ length: FLATS + 1 }, (_, i) => { const a = (i / FLATS) * Math.PI / 2; return i === FLATS ? [0, 1] : [Math.cos(a), Math.sin(a)]; });
   if (kind === 'box' || kind === 'sheet') { const T = kind === 'sheet' ? THIN : H; return one(prism([L, T, W], [[0, 0, 0], [L, 0, 0], [L, T, 0], [0, T, 0]], [0, 0, W])); }
@@ -47,6 +49,10 @@ function skins(kind: Kind, size: Size): { skin: Solid; solids: Solid[] } {
     skin: solid(size, [[[0, 0, 0], [L, 0, 0], [L, 0, W], [0, 0, W]], [[0, 0, 0], [0, 0, W], [0, H, W], [0, H, 0]], [[0, 0, 0], [L, 0, 0], [L, H, 0], [0, H, 0]], [[L, 0, 0], [L, 0, W], [L, H, 0]], [[0, 0, W], [L, 0, W], [0, H, W]], [[0, H, 0], [0, H, W], [L, 0, W]], [[0, H, 0], [L, H, 0], [L, 0, W]]]) };
   if (kind === 'curve') return one(prism(size, [[0, 0, 0], ...round.map(([c, s]): V3 => [L * c, H * s, 0])], [0, 0, W], i => i > 0 && i <= FLATS));
   if (kind === 'round') return one(prism(size, Array.from({ length: FLATS * 4 }, (_, i): V3 => { const a = (i / FLATS) * Math.PI / 2; return [0, (H / 2) * (1 + Math.sin(a)), (W / 2) * (1 + Math.cos(a))]; }), [L, 0, 0], () => true));
+  if (kind === 'cone') { // a nose: round behind, and drawn in to a point
+    const ring = CONE.slice(0, -1).map(t => Array.from({ length: FLATS * 4 }, (_, i): V3 => { const a = (i / FLATS) * Math.PI / 2, r = taper(t); return [L * t, (H / 2) * (1 + r * Math.sin(a)), (W / 2) * (1 + r * Math.cos(a))]; })), tip: V3 = [L, H / 2, W / 2], n = FLATS * 4;
+    return one(solid(size, [ring[0], ...ring.slice(1).flatMap((b, k) => b.map((_, i) => [ring[k][i], ring[k][(i + 1) % n], b[(i + 1) % n], b[i]])), ...ring.at(-1)!.map((v, i, l) => [v, l[(i + 1) % n], tip])], i => i > 0, [0.2, 0.5, 0.5]));
+  }
   const at = (i: number, j: number): V3 => [L * round[i][0] * round[j][0], H * round[i][1], W * round[i][0] * round[j][1]], ring = round.map((_, k) => k); // a dome: up along i, round along j
   return one(solid(size, [[[0, 0, 0], ...ring.map(j => at(0, j))], [[0, 0, 0], ...ring.map(i => at(i, 0))], [[0, 0, 0], ...ring.map(i => at(i, FLATS))],
     ...ring.slice(1).flatMap(i => ring.slice(1).map(j => (i === FLATS ? [at(i - 1, j - 1), at(i - 1, j), at(i, 0)] : [at(i - 1, j - 1), at(i - 1, j), at(i, j), at(i, j - 1)])))], i => i > 2));
@@ -56,7 +62,7 @@ function reaches(kind: Kind, [L, H, W]: Size, x: number, y: number, z: number): 
   const a = x / L, b = y / H, c = z / W, some = 1 - 1e-9;
   if (kind === 'slope') return a + b < some; if (kind === 'out') return Math.max(a, c) + b < some; if (kind === 'in') return Math.min(a, c) + b < some;
   if (kind === 'curve') return a * a + b * b < some; if (kind === 'dome') return a * a + b * b + c * c < some;
-  if (kind === 'round') { const near = (v: number, s: number) => Math.max(0, v - s / 2, s / 2 - v - 1); return Math.hypot(near(y, H), near(z, W)) < H / 2 - 1e-9; }
+  if (kind === 'round' || kind === 'cone') { const near = (v: number, s: number) => Math.max(0, v - s / 2, s / 2 - v - 1); return Math.hypot(near(y, H), near(z, W)) < (H / 2) * (kind === 'cone' ? taper(a) : 1) - 1e-9; }
   return true;
 }
 
@@ -83,7 +89,7 @@ const FINE = 6;
 /** What a face pushes back, by how squarely it stands in the wind. Head on it is as bad as any flat part, at forty-five degrees as good as the small slope has always been, and shallower is better still. Round things let the air follow them. */
 const nose = (s: number, ease: number) => 0.06 + 0.69 * s ** 4.6 * ease, tail = (s: number, ease: number) => 0.03 + 0.32 * s ** 5.4 * ease;
 export function meets(kind: Kind, m: Model): Map<string, Meets> {
-  if (m.air.size) return m.air; const ease = kind === 'round' ? 0.8 : 0.4, seen = new Map<string, { full: V3; sum: number[] }>();
+  if (m.air.size) return m.air; const ease = kind === 'round' || kind === 'cone' ? 0.8 : 0.4, seen = new Map<string, { full: V3; sum: number[] }>();
   const of = (c: V3) => { const k = key(c); let s = seen.get(k); if (!s) seen.set(k, s = { full: [0, 0, 0], sum: Array(18).fill(0) }); return s; };
   for (let a = 0; a < 3; a++) {
     const u = (a + 1) % 3, v = (a + 2) % 3, long = m.size[a], d: V3 = [0, 0, 0]; d[a] = 1;
@@ -109,7 +115,7 @@ export function meets(kind: Kind, m: Model): Map<string, Meets> {
 // ---- which way round ---------------------------------------------------------------------------------
 /** All that matters about the way a shape stands, apart from its size. `X`, `Y` and `Z` are where its own axes point. */
 export function stance(kind: Kind, X: V3, Y: V3, Z: V3): string {
-  if (kind === 'box') return `x${axisOf(X)}y${axisOf(Y)}`; if (kind === 'round') return `x${axisOf(X)}`; if (kind === 'sheet') return `x${axisOf(X)}y${key(Y)}`;
+  if (kind === 'box') return `x${axisOf(X)}y${axisOf(Y)}`; if (kind === 'round') return `x${axisOf(X)}`; if (kind === 'cone') return `x${key(X)}`; if (kind === 'sheet') return `x${axisOf(X)}y${key(Y)}`;
   return kind === 'slope' || kind === 'curve' ? `x${key(X)}y${key(Y)}` : `y${key(Y)}s${[key(X), key(Z)].sort().join('s')}`; // a corner runs down both ways alike
 }
 /** The same shape in the mirror swaps its length and width. */

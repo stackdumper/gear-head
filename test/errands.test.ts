@@ -10,7 +10,7 @@ import { clamp, len, qrot } from '../src/math.ts';
 import type { Input } from '../src/sim.ts';
 import { H, idle } from '../src/sim.ts';
 import { RINGS, RING_R } from '../src/course.ts';
-import { JOBS, PROPS, groundAt, roadAt } from '../src/world.ts';
+import { FOOT, JOBS, PROPS, groundAt, roadAt } from '../src/world.ts';
 import { start } from './util.ts';
 
 const job = (id: string) => JOBS.find(j => j.id === id)!, angle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -41,7 +41,7 @@ test('First Buggy takes the picnic basket from start to finish', () => {
   const o = outing('First Buggy', 'picnic');
   assert.ok(o.run(20, o.toward(o.j.from[0], o.j.from[2]), o.sees), 'gets to the basket');
   assert.equal(o.grip.toggle(), 'held'); o.wait(2); steady(o.grip.gap(o.grip.holds[0]), 'basket');
-  for (const [x, z] of [[56, 2], [68, 2]]) assert.ok(o.run(20, o.toward(x, z), o.near(x, z, 4)), `gets to ${x},${z}`);
+  for (const [x, z] of [[57, 14], [70, 9]]) assert.ok(o.run(20, o.toward(x, z), o.near(x, z, 4)), `gets to ${x},${z}`);
   assert.ok(o.run(20, o.toward(o.j.to[0], o.j.to[2], 5), o.near(o.j.to[0], o.j.to[2], 2.5, o.cargo)), 'gets to the blanket');
   o.wait(1.5); assert.equal(o.e.goal(o.sim)!.stage, 'letgo'); assert.equal(o.e.done.size, 0, 'not while it is still held');
   assert.equal(o.grip.toggle(), 'released'); o.wait(2); assert.ok(o.e.done.has('picnic'));
@@ -61,7 +61,7 @@ test('Steam Tractor carries the heavy bench on its tail', () => {
   const o = outing('Steam Tractor', 'bench');
   o.sim.spawn(o.m, [o.j.from[0] + 4, 2, o.j.from[2] + 6], -1); o.wait(1);
   assert.ok(o.run(6, () => ({ drive: -0.4 }), o.sees)); o.grip.toggle(); o.wait(2); steady(o.grip.gap(o.grip.holds[0]), 'bench');
-  assert.ok(o.run(15, o.toward(-26, 14, 7), o.near(-26, 14, 4)), 'round the tree');
+  assert.ok(o.run(15, o.toward(-38, 14, 7), o.near(-38, 14, 4)), 'round the corner of the bench');
   assert.ok(o.run(30, o.toward(o.j.to[0], o.j.to[2] + 4, 7), o.near(o.j.to[0], o.j.to[2], 2.5, o.cargo)), `reaches the knoll, got to ${o.main().p}`);
   o.wait(2); o.grip.toggle(); o.wait(2); assert.ok(o.e.done.has('bench'));
 });
@@ -95,7 +95,7 @@ test('lost cargo comes back, and progress is remembered', () => {
 });
 test('First Buggy can do the two errands offered after the picnic, all the way from the bench', () => {
   const e = new Errands(['picnic']); assert.equal(JOBS[e.current].id, 'seeds'); e.next(); assert.equal(JOBS[e.current].id, 'market'); assert.deepEqual([...OFFER].sort(), JOBS.map((_, i) => i), 'every errand gets its turn');
-  for (const [id, there, on] of [['seeds', [[34, 0], [56, 2], [84, 1]], [[74, -31]]], ['market', [[34, 0], [46, 11], [38, 24], [22, 27], [-20, 24], [-34, 11]], [[-64, 8]]]] as [string, [number, number][], [number, number][]][]) {
+  for (const [id, there, on] of [['seeds', [[FOOT + 5, 0], [58, 2], [84, 1]], [[74, -31]]], ['market', [[FOOT + 5, 0], [48, 17], [38, 27], [20, 27.5], [-26, 27.5], [-38, 16]], [[-64, 8]]]] as [string, [number, number][], [number, number][]][]) {
     const o = outing('First Buggy', id);
     for (const [x, z] of there) assert.ok(o.run(30, o.toward(x, z), o.near(x, z, 4)), `${id}: gets to ${x},${z}, not ${o.main().p}`);
     assert.ok(o.run(20, o.toward(o.j.from[0], o.j.from[2], 5), o.sees), `${id}: finds it`); assert.equal(o.grip.toggle(), 'held'); o.wait(1);

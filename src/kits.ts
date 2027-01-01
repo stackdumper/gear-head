@@ -13,6 +13,8 @@ export interface Kit {
   id: string; name: string; desc: string; parts: PartSpec[]; grips: [V3, V3][];
   /** `side` kits belong on the outside of a frame and come in left and right; `middle` ones sit across the centre line; `any` ones work whichever way up */
   sits: 'side' | 'middle' | 'any' | 'top';
+  /** Lies across as much of the machine as it can: a turret rests on both rails */
+  spread?: boolean;
   /** what to say while its loose shaft meets nothing yet */
   wants?: string;
 }
@@ -38,6 +40,11 @@ export const KITS: Kit[] = [
     parts: [at('beam', 0, 0, 0, 'z', { n: 2, color: PAINT }), at('beam', 0, 1, 1, 'y', { n: 3, color: PAINT }), at('hinge', 1, 1, 1), at('beam', 2, 1, 1, 'x', { n: 2 }), at('servo', 4, 1, 1, '-y'), at('beam', 4, 0, 1, 'x', { n: 1 }), at('wheelM', 4, 0, 2, 'z'), at('shock', 0, 3, 1, 'x', { to: [3, -2, 0] })] },
   { id: 'kit-bevel', name: 'Corner drive', sits: 'any', desc: 'Two bevel gears take a shaft round a corner. Join a motor to one end and whatever it should turn to the other.', wants: 'Fits here. Join a shaft to either end', grips: [[[3, 0, 0], [1, 0, 0]], [[0, 0, 3], [0, 0, 1]], [[2, 0, 1], [0, -1, 0]], [[2, 0, 1], [1, 0, 0]], [[1, 0, 2], [0, 0, 1]], [[2, 0, 2], [0, -1, 0]]],
     parts: [at('beam', 2, 0, 0, 'z', { n: 3, color: PAINT }), at('beam', 0, 0, 2, 'x', { n: 2, color: PAINT }), at('axle', 1, 0, 0, 'x', { n: 3 }), at('axle', 0, 0, 1, 'z', { n: 3 }), at('bevel16', 1, 0, 0), at('bevel16', 0, 0, 1, 'z')] },
+  { id: 'kit-rack', name: 'Rack steering', sits: 'middle', desc: 'A front axle that steers with A and D: a steering motor turns a small gear, the gear pushes a rack sideways, and a link on either side swings a wheel round on its hinge. Click the front of the frame.', grips: [[[0, 0, 0], [-1, 0, 0]], [[0, 0, 1], [-1, 0, 0]], [[0, 0, -1], [-1, 0, 0]]],
+    parts: [...[0, 4].map(x => at('beam', x, 1, -1, 'z', { n: 3 })), at('beam', 0, 0, -1, 'z', { n: 3 }), at('panel', 0, 2, 0, 'x', { n: 5, color: PAINT }), at('beam', 4, 0, -1, 'z', { n: 3, color: PAINT }), at('helm', 3, 1, 0, 'x', { tune: 3 }), at('gear8', 2, 1, 0), at('guide', 1, 0, 0), at('rack', 2, 0, -1, 'z', { n: 3, color: 1 }),
+      ...[1, -1].flatMap(s => [spec('hinge', [4, 0, 2 * s], ROTS.findIndex(r => eq(r[0], [0, 0, s]) && r[2][1] !== 0), { color: DARK }), at('beam', 2, 0, 3 * s, 'x', { n: 3, color: PAINT }), at('wheelM', 4, 0, 4 * s, 'z'), at('link', 2, 0, s, 'x', { to: [0, 0, 2 * s], color: 3 })])] },
+  { id: 'kit-turret', name: 'Turret ring', sits: 'top', desc: 'A slewing ring with a worm at its rim: R and F turn it, slowly, and it stays where you leave it. Put it on top of the machine and build the turret, or a crane, on the panel.', spread: true, grips: [0, 2, -2].flatMap(z => [-2, 2, 3].map((x): [V3, V3] => [[x, -1, z], [0, -1, 0]])),
+    parts: [...[-2, 2, 3].map(x => at('beam', x, -1, -2, 'z', { n: 5, color: PAINT })), at('slew', 0, 0, 0, 'y'), at('screw', 3, 0, 0, 'z'), at('emotor', 3, 0, 1, 'z', { channel: 'a', tune: 1 }), at('panel', -2, 1, 0, 'x', { n: 5, color: PAINT })] },
   { id: 'kit-crane', name: 'Crane arm', sits: 'top', desc: 'A worm lifts the arm with R and F and holds it there, and C works the magnet. Stand it on top of a beam, with something heavy at the other end.', grips: [[[-1, -2, 1], [0, -1, 0]]],
     parts: [at('beam', -1, -2, 1, 'y', { n: 5, color: PAINT }), at('turn', 0, 0, 1, 'z'), at('gear24', 0, 0, 0, 'z'), at('screw', 0, 2, 0), at('emotor', -2, 2, 0, 'x', { channel: 'a' }), at('beam', 0, 0, 2, 'x', { n: 6, color: 1 }), at('magnet', 5, -1, 2, '-y')] },
 ];
@@ -86,10 +93,10 @@ function work(build: Build, tool: Tool, hit: Hit, mirror: boolean): KitProposal 
     const parts = move(w, by), { grips } = w;
     let why = build.trial(parts); const joins = parts.flatMap(ends).filter(e => open.has(facing(e))).length, cs = parts.flatMap(p => (defOf(p).layer === 'solid' ? cells(p) : []));
     const touches = cs.filter(c => DIRS.some(d => build.solid.has(key(add(c, d))))).length, centre = mul(cs.reduce(add, [0, 0, 0] as V3), 1 / cs.length), off = sub(centre, mid), from = sub(hit.cell, mid);
-    if (kit.sits === 'middle' && kit.grips.length && hit.part && new Set(grips.filter(([c, n]) => build.solid.has(key(add(add(c, by), n)))).map(([, n]) => key(n))).size < 2) why = 'It goes between two rails, with three empty studs between them';
+    if (kit.sits === 'middle' && new Set(kit.grips.map(g => key(g[1]))).size > 1 && hit.part && new Set(grips.filter(([c, n]) => build.solid.has(key(add(add(c, by), n)))).map(([, n]) => key(n))).size < 2) why = 'It goes between two rails, with three empty studs between them';
     // Corners go on the outside, with their wheel towards the nearer end of the frame; the rest stay close to where the cursor is.
     const lean = kit.sits === 'side' ? Math.sign(from[a] || 1) * off[a] * 2 + Math.sign(from[2 - a] || 1) * off[2 - a] : kit.sits === 'middle' ? -Math.abs(off[a]) * 2 - Math.abs(by[2 - a] - hit.cell[2 - a]) : 0;
-    return { parts, why, joins, score: [why ? 0 : cs.some(c => c[1] < 0) ? 0.5 : 1, Math.min(joins, 1), -order, kit.sits === 'middle' ? touches : 0, lean] };
+    return { parts, why, joins, score: [why ? 0 : cs.some(c => c[1] < 0) ? 0.5 : 1, Math.min(joins, 1), -order, kit.sits === 'middle' || kit.spread ? touches : 0, lean] };
   };
   const better = (a: Spot, b: Spot) => { const i = a.score.findIndex((x, n) => Math.abs(x - b.score[n]) > 1e-9); return i < 0 ? 0 : b.score[i] - a.score[i]; };
   // For each way round, the best place near the cursor. R goes through the ways, best first.

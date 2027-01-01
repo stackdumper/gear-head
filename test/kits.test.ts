@@ -20,8 +20,8 @@ const car = (motor = 'kit-drive') => {
   assert.match(click(b, 'kit-driven', [-2, 5, 12], [-2, 0, 2.5]).say!, /joins/); click(b, 'kit-steered', [1, 5, 12], [1, 0, 2.5]);
   return b;
 };
-const go = (b: Build) => {
-  const m = compile(b.parts), sim = new Sim(RAPIER); assert.deepEqual(m.notes, []); sim.spawn(m, [0, liftNeeded(b.parts) + 0.02, 0]);
+const go = (b: Build, x = 0) => {
+  const m = compile(b.parts), sim = new Sim(RAPIER); assert.deepEqual(m.notes, []); sim.spawn(m, [x, liftNeeded(b.parts) + 0.02, 0]);
   const run = (sec: number, i: Partial<Input> = {}, each?: () => void) => { for (let k = 0; k < sec * 120; k++) { sim.step({ ...idle(), ...i }); each?.(); } return sim.pose(m.main); };
   return { m, sim, run };
 };
@@ -29,15 +29,15 @@ const heading = (q: [number, number, number, number]) => { const f = qrot(q, [1,
 
 test('a car built from kits in four clicks drives, steers, reverses and stops, not far behind the First Buggy', () => {
   const trip = (b: Build) => {
-    const g = go(b), up = () => qrot(g.sim.pose(g.m.main).q, [0, 1, 0])[1]; g.run(4); const a = g.run(0), c = g.run(6), d = g.run(3, { drive: 1 }); let least = 1;
+    const g = go(b, -25), up = () => qrot(g.sim.pose(g.m.main).q, [0, 1, 0])[1]; g.run(4); const a = g.run(0), c = g.run(6), d = g.run(3, { drive: 1 }); let least = 1;
     const e = g.run(1.5, { drive: 1, steer: 1 }, () => { least = Math.min(least, up()); }); g.run(3, { brake: true }); const v = g.sim.bodies[g.m.main].linvel();
-    const r = go(b); r.run(1); const k = r.run(3, { drive: 1 }), l = r.run(1.5, { drive: 1, steer: -1 }), w = go(b); w.run(1);
+    const r = go(b, -25); r.run(1); const k = r.run(3, { drive: 1 }), l = r.run(1.5, { drive: 1, steer: -1 }), w = go(b); w.run(1);
     return { creep: Math.hypot(...sub(a.p, c.p)), far: d.p[0] - c.p[0], drift: Math.abs(d.p[2] - c.p[2]), left: heading(e.q) - heading(d.q), right: heading(l.q) - heading(k.q), least, stop: Math.hypot(v.x, v.z), back: w.run(2, { drive: -1 }).p[0] };
   };
   const first = new Build(); first.load(EXAMPLES[0].json()); const buggy = trip(first);
   for (const motor of ['kit-drive', 'kit-lock']) {
     const b = car(motor), t = trip(b), all = compile(b.parts); assert.equal(b.parts.filter(p => p.id === 'steer' || p.id === 'spring').length, 0, 'no ready-made hubs'); assert.equal(all.shocks.length, 4);
-    assert.ok(t.creep < 0.02, `creeps ${t.creep}`); assert.ok(t.drift < 0.1, `drifts ${t.drift}`); assert.ok(t.far > buggy.far * 0.7, `${t.far} against ${buggy.far}`); assert.ok(t.back < -3, `back ${t.back}`);
+    assert.ok(t.creep < 0.02, `creeps ${t.creep}`); assert.ok(t.drift < t.far * 0.01, `drifts ${t.drift} in ${t.far}`); assert.ok(t.far > buggy.far * 0.7, `${t.far} against ${buggy.far}`); assert.ok(t.back < -3, `back ${t.back}`);
     assert.ok(t.left > 0.45 && Math.abs(t.left + t.right) < 0.25, `${t.left}, ${t.right} against ${buggy.left}`); assert.ok(t.least > 0.95 && t.stop < 0.3);
   }
 });

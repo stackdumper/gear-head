@@ -14,7 +14,9 @@ export const modelOf = (p: PartSpec): Model => model(shapeOf(p)!.kind, sizeOf(p)
 /** The most studs it can be, along its own axes. */
 const most = (id: string): Size => { const d = PARTS[id]; return [d.stretch!.max, d.shape!.high, d.shape!.wide]; };
 /** A size this part can have. A tube is as high as it is wide. */
-export function fitted(id: string, s: Size): Size { const m = most(id), o = s.map((x, i) => clamp(Math.round(x), 1, m[i])) as Size; if (PARTS[id].shape!.kind === 'round') o[1] = o[2]; return o; }
+export function fitted(id: string, s: Size): Size { const m = most(id), o = s.map((x, i) => clamp(Math.round(x), 1, m[i])) as Size; const { only } = PARTS[id].shape!; if (only) o[2] = only.reduce((a, b) => (Math.abs(b - s[2]) < Math.abs(a - s[2]) ? b : a)); if (turned(id)) o[1] = o[2]; return o; }
+/** Round all the way about its length. */
+const turned = (id: string) => ['round', 'cone'].includes(PARTS[id].shape!.kind);
 const sized = <T extends PartSpec>(p: T, [n, high, wide]: Size): T => ({ ...p, n, high, wide });
 
 // ---- what the rest of the game asks ------------------------------------------------------------------------
@@ -28,7 +30,7 @@ export function span(p: PartSpec): { lo: V3; hi: V3 } { const s = sizeOf(p), far
 /** The same piece with its box starting here. */
 const seated = <T extends PartSpec>(p: T, lo: V3): T => ({ ...p, pos: add(p.pos, sub(lo, span(p).lo)) });
 /** Everything about where and how it stands. Two that share this look the same. */
-export function form(p: PartSpec): string { const R = ROTS[p.rot], { lo, hi } = span(p); return `${key(lo)}|${key(hi)}|${stance(shapeOf(p)!.kind, R[0], R[1], R[2])}`; }
+export function form(p: PartSpec): string { const R = ROTS[p.rot], { lo, hi } = span(p); return `${key(lo)}|${key(hi)}|${stance(shapeOf(p)!.kind, R[0], R[1], R[2])}${defOf(p).faces ? key(R[0]) : ''}`; }
 /** On the other side of the machine, across the middle. `rot` is the way round that looks mirrored. */
 export function mirroredBody(p: PartSpec, rot: number): PartSpec {
   const { lo, hi } = span(p), s = sizeOf(p); return seated(sized({ ...p, rot }, handed(shapeOf(p)!.kind) ? [s[2], s[1], s[0]] : s), [lo[0], lo[1], -hi[2] + 0]);
@@ -37,17 +39,18 @@ export function mirroredBody(p: PartSpec, rot: number): PartSpec {
 export const lets = (p: PartSpec, axis: number): boolean => { const s = shapeOf(p); return !!s?.holes && (s.kind !== 'sheet' || axisOf(ROTS[p.rot][1]) === axis); };
 /** Bigger or smaller by `by` studs along its own axis `dim`, at one end; or why not. */
 export function grown(p: PartSpec, dim: number, by: number, end: 1 | -1): PartSpec | string {
-  const s = sizeOf(p), to = [...s] as Size; to[dim] += by; const round = shapeOf(p)!.kind === 'round'; if (round && dim) to[1] = to[2] = to[dim]; const m = most(p.id);
+  const s = sizeOf(p), to = [...s] as Size, { only } = shapeOf(p)!; if (dim && only) { const w = only[only.indexOf(s[2]) + by]; if (!w) return by > 0 ? `${only.at(-1)} is the most there is` : 'It cannot be any smaller'; const e = (s[2] - w) / 2; return { ...sized(p, [s[0], w, w]), pos: add(p.pos, add(mul(ROTS[p.rot][1], e), mul(ROTS[p.rot][2], e))) }; }
+  to[dim] += by; const round = shapeOf(p)!.kind === 'round'; if (round && dim) to[1] = to[2] = to[dim]; const m = most(p.id);
   if (to[dim] < 1) return 'It cannot be any smaller'; if (to[dim] > m[dim]) return `${m[dim]} is the most there is`;
   return end > 0 ? sized(p, to) : { ...sized(p, to), pos: add(p.pos, mul(ROTS[p.rot][dim], -by)) };
 }
 /** Which of its three sizes can be changed, and what they are called. */
 export function dims(id: string): { dim: 0 | 1 | 2; name: string; less: string; more: string; keys: string; min: number; max: number }[] {
-  const s = PARTS[id].shape!, m = most(id), long = { dim: 0 as const, name: 'Length', less: 'Shorter', more: 'Longer', keys: '', min: 1, max: m[0] }, wide = { dim: 2 as const, name: s.kind === 'round' ? 'Thickness' : 'Width', less: s.kind === 'round' ? 'Thinner' : 'Narrower', more: s.kind === 'round' ? 'Thicker' : 'Wider', keys: 'Shift ', min: 1, max: m[2] };
-  return [long, wide, ...(s.kind === 'sheet' || s.kind === 'round' ? [] : [{ dim: 1 as const, name: 'Height', less: 'Lower', more: 'Higher', keys: 'Alt ', min: 1, max: m[1] }])];
+  const s = PARTS[id].shape!, m = most(id), long = { dim: 0 as const, name: 'Length', less: 'Shorter', more: 'Longer', keys: '', min: 1, max: m[0] }, thick = turned(id), wide = { dim: 2 as const, name: thick ? 'Thickness' : 'Width', less: thick ? 'Thinner' : 'Narrower', more: thick ? 'Thicker' : 'Wider', keys: 'Shift ', min: s.only?.[0] ?? 1, max: m[2] };
+  return [long, ...(s.only?.length === 1 ? [] : [wide]), ...(s.kind === 'sheet' || thick ? [] : [{ dim: 1 as const, name: 'Height', less: 'Lower', more: 'Higher', keys: 'Alt ', min: 1, max: m[1] }])];
 }
 /** Its size in words, for any part that stretches. */
-export function sizeText(p: PartSpec): string { const s = shapeOf(p); if (!s) return `${p.n} long`; const [n, high, wide] = sizeOf(p); return s.kind === 'round' ? `${n} long, ${wide} thick` : `${n} long, ${wide} wide${s.kind === 'sheet' ? '' : `, ${high} high`}`; }
+export function sizeText(p: PartSpec): string { const s = shapeOf(p); if (!s) return `${p.n} long`; const [n, high, wide] = sizeOf(p); return turned(p.id) ? `${n} long${s.only?.length === 1 ? '' : `, ${wide} thick`}` : `${n} long, ${wide} wide${s.kind === 'sheet' ? '' : `, ${high} high`}`; }
 
 /** How the wind meets each of its studs, with the axes of the bench. */
 export function windOn(p: PartSpec): { c: V3; fill: V3; nose: [V3, V3]; tail: [V3, V3] }[] {
@@ -127,7 +130,7 @@ export function proposeBody(build: Build, tool: Tool, hit: Hit, own: number | nu
 /** Drawn out over the side it was put on, from the stud where the drag began to the one under the mouse. */
 export function drawnOut(from: PartSpec, anchor: V3, side: V3, ray: Ray): PartSpec {
   const a = axisOf(side), R = ROTS[from.rot], s = span(from), t = Math.abs(ray.d[a]) < 1e-3 ? -1 : (anchor[a] - side[a] * 0.5 - ray.o[a]) / ray.d[a]; if (t <= 0) return from;
-  const at = add(ray.o, mul(ray.d, t)), round = shapeOf(from)!.kind === 'round', size = [...sizeOf(from)] as Size, lo: V3 = [...s.lo];
+  const at = add(ray.o, mul(ray.d, t)), round = turned(from.id), size = [...sizeOf(from)] as Size, lo: V3 = [...s.lo];
   for (let dim = 0; dim < 3; dim++) {
     const i = axisOf(R[dim]); if (i === a || round && dim) continue; const far = Math.round(at[i]) - anchor[i], long = clamp(Math.abs(far) + 1, 1, most(from.id)[dim]); size[dim] = long; lo[i] = far < 0 ? anchor[i] - long + 1 : anchor[i];
   }

@@ -12,7 +12,7 @@ export interface View { yaw: number; pitch: number; dist: number; target: Point 
 export type Box = [lo: V3, hi: V3];
 
 /** What the camera turns round stays between these heights: a little below the deck, and above the tallest machine standing on the biggest wheels. */
-export const LOW = -4, HIGH = BOUNDS.y + 6, SIDE = 16, NEAR = 7;
+export const LOW = -4, HIGH = BOUNDS.y + 6, SIDE = Math.max(BOUNDS.x, BOUNDS.z) + 2, NEAR = 7, /** far enough off to see the tallest machine whole */ AFAR = BOUNDS.y * 2 + 30;
 /** Room between the camera and any part, and between the camera and the floor. */
 const GAP = 0.75, OVER = 0.7;
 /** From straight above to straight below, short of where up would turn into down. While driving the camera hardly looks upwards. */

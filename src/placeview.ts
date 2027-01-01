@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Place } from './places.ts';
 import { blockAt, placesIn } from './places.ts';
+import { apart, beside } from './round.ts';
 import { frame } from './world.ts';
 
 const FAR = 3600, GOLD = new THREE.Color('#ffc22e'), GREEN = new THREE.Color('#58b873');
@@ -14,7 +15,7 @@ export class PlaceView {
   private drop(k: string) { const { o, flag, glow } = this.seen.get(k)!; for (const q of [o, flag, glow]) q.removeFromParent(); o.geometry.dispose(); (flag.material as THREE.Material).dispose(); glow.material.dispose(); this.seen.delete(k); }
   private raise(p: Place) {
     const list = p.blocks.map(b => {
-      const [a, h, c] = b.size, g = (b.shape === 'box' ? new THREE.BoxGeometry(a * 2, h * 2, c * 2) : b.shape === 'cyl' ? new THREE.CylinderGeometry(a, a, h * 2, 14) : new THREE.ConeGeometry(a, h * 2, 14)).toNonIndexed(), [x, y, z] = blockAt(p, b), col = new THREE.Color(b.color), n = g.attributes.position.count, k = new Float32Array(n * 3);
+      const [a, h, c] = b.size, g = (b.shape === 'box' ? new THREE.BoxGeometry(a * 2, h * 2, c * 2) : b.shape === 'ball' ? new THREE.IcosahedronGeometry(a, 1) : b.shape === 'cyl' ? new THREE.CylinderGeometry(a, a, h * 2, 14) : new THREE.ConeGeometry(a, h * 2, 14)).toNonIndexed(), [x, y, z] = blockAt(p, b), col = new THREE.Color(b.color), n = g.attributes.position.count, k = new Float32Array(n * 3);
       g.deleteAttribute('uv'); for (let i = 0; i < n; i++) col.clone().multiplyScalar(0.82 + 0.2 * (g.attributes.position.getY(i) > 0 ? 1 : 0)).toArray(k, i * 3); g.setAttribute('color', new THREE.BufferAttribute(k, 3)); if (b.shape !== 'box') g.computeVertexNormals();
       return g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, p.yaw + b.yaw, b.pitch, 'YXZ'))).translate(x - p.x, y - p.y, z - p.z);
     });
@@ -26,12 +27,12 @@ export class PlaceView {
   }
   update(x: number, z: number, time: number, dusk: number, been: (p: Place) => boolean, all: boolean) {
     this.wind.value = time; if (all || this.beat++ % 30 === 0) {
-      const near = placesIn(x - FAR, z - FAR, x + FAR, z + FAR); for (const [k, { place: p }] of this.seen) if (Math.hypot(p.x - x, p.z - z) > FAR * 1.45) this.drop(k);
+      const near = placesIn(x - FAR, z - FAR, x + FAR, z + FAR); for (const [k, { place: p }] of this.seen) if (apart(p.x, p.z, x, z) > FAR * 1.45) this.drop(k);
       for (const p of near) if (!this.seen.has(p.id)) { this.raise(p); if (!all) break; } // one at a time
     }
     for (const { place: p, o, flag, glow } of this.seen.values()) {
-      const far = Math.hypot(p.x - x, p.z - z), [a, b, c] = flag.userData.off, size = Math.min(2.6, Math.max(1, far / 750)); o.position.set(p.x - frame.x, p.y, p.z - frame.z); o.updateMatrixWorld(); o.castShadow = far < 250;
-      flag.position.set(p.x - frame.x + a, p.y + b, p.z - frame.z + c); flag.scale.setScalar(size); flag.rotation.y = Math.atan2(x - p.x, z - p.z) + 0.45; // broadside on, so it shows
+      const px = beside(p.x, x), pz = beside(p.z, z), far = Math.hypot(px - x, pz - z), [a, b, c] = flag.userData.off, size = Math.min(2.6, Math.max(1, far / 750)); o.position.set(px - frame.x, p.y, pz - frame.z); o.updateMatrixWorld(); o.castShadow = far < 250;
+      flag.position.set(px - frame.x + a, p.y + b, pz - frame.z + c); flag.scale.setScalar(size); flag.rotation.y = Math.atan2(x - px, z - pz) + 0.45; // broadside on, so it shows
       flag.updateMatrixWorld(); const seen = been(p), haze = Math.min(0.55, far / 6500); (flag.material as THREE.MeshBasicMaterial).color.copy(seen ? GREEN : GOLD).multiplyScalar(1 - dusk * 0.25).lerp(SKY, haze);
       glow.visible = !seen && dusk > 0.02; glow.position.copy(flag.position); glow.scale.setScalar(22 * size); glow.material.opacity = dusk * 0.8; glow.updateMatrixWorld();
     }

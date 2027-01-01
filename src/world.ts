@@ -1,9 +1,16 @@
 import type { V3 } from './math.ts';
 import { lerp, smooth } from './math.ts';
+import { BORDER, BOUNDS } from './benchsize.ts';
 
 /** The meadow. Pure data, shared by physics, rendering and tests. */
-export const SIZE = 300, CELLS = 120, STEP = SIZE / CELLS;
-export const DECK = { hx: 17, hz: 14, ground: -0.8 };
+export const SIZE = 300, CELLS = 120, STEP = SIZE / CELLS, /** the side of one square of solid ground out in the wide land */ TILE = 75;
+export const DECK = { hx: BOUNDS.x + BORDER, hz: BOUNDS.z + BORDER, ground: -0.8 };
+/** The way down from the deck: as wide as the widest machine that fits on the grid, with its wheels. */
+export const RAMP = { long: 8, drop: 0.35, half: BOUNDS.z + 2.5 };
+/** Where the ramp meets the grass. */
+export const FOOT = DECK.hx + RAMP.long;
+/** How far off the deck and its ramp, taken as one: zero on them. */
+export const benchGap = (x: number, z: number) => Math.hypot(Math.max(-DECK.hx - x, x - FOOT, 0), Math.max(Math.abs(z) - DECK.hz, 0));
 export const POND = { x: 8, z: 47, r: 15, level: -1.5 };
 
 export function rng(seed: number) {
@@ -11,9 +18,14 @@ export function rng(seed: number) {
 }
 
 const hash = (x: number, z: number) => { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); };
+/** The same numbers again for whoever asks: a sine costs more than looking it up. */
+const SEEN = 64, seen = new Float64Array(4 * SEEN * SEEN).fill(-1);
+function corner(x: number, z: number) {
+  if (x < -SEEN || x >= SEEN || z < -SEEN || z >= SEEN) return hash(x, z); const k = (x + SEEN) * 2 * SEEN + z + SEEN, old = seen[k]; return old < 0 ? (seen[k] = hash(x, z)) : old;
+}
 function noise(x: number, z: number) {
   const ix = Math.floor(x), iz = Math.floor(z), u = smooth(0, 1, x - ix), v = smooth(0, 1, z - iz);
-  return lerp(lerp(hash(ix, iz), hash(ix + 1, iz), u), lerp(hash(ix, iz + 1), hash(ix + 1, iz + 1), u), v) * 2 - 1;
+  return lerp(lerp(corner(ix, iz), corner(ix + 1, iz), u), lerp(corner(ix, iz + 1), corner(ix + 1, iz + 1), u), v) * 2 - 1;
 }
 
 const LOOP: [number, number][] = [[28, 0], [52, -6], [78, -34], [74, -78], [24, -98], [-34, -88], [-80, -56], [-96, 0], [-76, 50], [-32, 80], [28, 82], [66, 58], [64, 24], [44, 8]];
@@ -27,13 +39,15 @@ for (let i = 0; i < LOOP.length; i++) {
   }
 }
 /** Level ground for things that would otherwise roll away: skittles and ball, crates, the stone steps. */
-const PADS = [{ x: -46, z: 22, r: 16 }, { x: 79.5, z: 34, r: 7 }, { x: 43, z: -34, r: 9 },
+const PADS = [{ x: -54, z: 22, r: 13 }, { x: 79.5, z: 34, r: 7 }, { x: 43, z: -34, r: 9 },
   // where errands start and end
-  { x: 38, z: 13, r: 4 }, { x: 56, z: -22, r: 4 }, { x: -34, z: -6, r: 5 }, { x: -14, z: 32, r: 4 }, { x: 30, z: 57, r: 7 }];
+  { x: 51, z: 28, r: 4 }, { x: 56, z: -24, r: 4 }, { x: -46, z: -4, r: 5 }, { x: -14, z: 32, r: 4 }, { x: 30, z: 57, r: 7 }];
+/** How high each of them lies. */
+let level: number[] | null = null;
 /** The lie of the meadow without its lane. It goes on past the edge, where the wider land takes over from it. */
 export function hills(x: number, z: number) {
-  let h = rolling(x, z);
-  for (const p of PADS) h = lerp(rolling(p.x, p.z), h, smooth(p.r, p.r * 1.7, Math.hypot(x - p.x, z - p.z)));
+  let h = rolling(x, z); level ??= PADS.map(p => rolling(p.x, p.z));
+  for (let i = 0; i < PADS.length; i++) { const p = PADS[i]; h = lerp(level[i], h, smooth(p.r, p.r * 1.7, Math.hypot(x - p.x, z - p.z))); }
   return h;
 }
 function rolling(x: number, z: number) {
@@ -77,6 +91,15 @@ for (let j = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++) {
   const e = exitAt(x, z), bank = lerp(12, 9 + Math.min(Math.abs(grid[k] - e.h) * 1.8, 52), smooth(105, 145, Math.max(Math.abs(x), Math.abs(z)))); // towards the edge the banks grow like those of the roads outside
   if (e.d < CLEAR + 1 + bank) grid[k] = lerp(e.h, grid[k], Math.max(smooth(CLEAR + 1, CLEAR + 1 + bank, e.d), 1 - smooth(4, 12, r.d)));
 }
+/** The ground under the bench and close round it: a little below the deck, but it comes up to meet the ramp, so that a long stiff machine has hardly an edge to bend over. Further out than `SLOPE` nothing of the meadow knows how big the bench is. */
+const SLOPE = 10, /** up the hill behind it and where the ramp comes down there is room for a gentler one */ GENTLE = 9, AHEAD = 14;
+for (let j = 0; j <= CELLS; j++) for (let i = 0; i <= CELLS; i++) {
+  const x = j * STEP - SIZE / 2, z = i * STEP - SIZE / 2, gap = benchGap(x, z), far = SLOPE + GENTLE * smooth(0, -DECK.hz, z) * (1 - smooth(0, DECK.hx, x)) + AHEAD * smooth(FOOT - 6, FOOT, x) * (1 - smooth(RAMP.half - 2, RAMP.half + 8, Math.abs(z))), k = j * (CELLS + 1) + i;
+  if (gap < far) grid[k] = lerp(lerp(DECK.ground, -RAMP.drop, smooth(DECK.hx, FOOT - 1, x)), grid[k], smooth(2, far, gap));
+}
+/** The lane comes past the foot of the ramp. Laps take the bend a little further out (LINK), so only the samples from `from` on and up to `to` keep clear of the ramp, and nothing that is driven against the clock changes. */
+export const TURN = { from: 297, to: 29 };
+for (let i = 0; i < ROAD.length; i++) if (i >= TURN.from || i < TURN.to) { const p = ROAD[i], off = p[0] - FOOT - 3; p[0] = FOOT + 3 + (off + Math.hypot(off, 3)) / 2; }
 /** Column-major (x is the column), as the physics heightfield expects. */
 export const HEIGHTS = grid;
 /** Far from home everything is counted from a nearer point, so that numbers stay small and exact. Add this to get a place in the world. It is zero for thousands of studs round the meadow. */
@@ -107,7 +130,7 @@ export const LANTERNS: V3[] = [];
 for (let i = 12; i < ROAD.length; i += 24) {
   const [x, z] = ROAD[i], [u, w] = ROAD[(i + 1) % ROAD.length], l = Math.hypot(u - x, w - z), side = ((i - 12) / 24) % 2 ? 10.4 : -10.4;
   const px = x + ((w - z) / l) * side, pz = z - ((u - x) / l) * side;
-  if (px > 45 || Math.abs(pz) > 14) LANTERNS.push([px, groundAt(px, pz), pz]);
+  if (benchGap(px, pz) > 4) LANTERNS.push([px, groundAt(px, pz), pz]);
 }
 
 export interface Prop {
@@ -124,9 +147,9 @@ export const TREES: { x: number; y: number; z: number; s: number; kind: number }
 /** How big a tree of the meadow is drawn, as a part of one ten studs high. */
 export const treeSize = (t: { s: number; kind: number }) => t.s * (t.kind ? 1.55 : 1.3);
 
-const slopeLen = Math.hypot(8, 0.85);
+const slopeLen = Math.hypot(RAMP.long, RAMP.drop);
 PROPS.push({ kind: 'deck', shape: 'box', size: [DECK.hx, 0.5, DECK.hz], pos: [0, -0.5, 0] });
-PROPS.push({ kind: 'plank', shape: 'box', size: [slopeLen / 2, 0.15, CLEAR - 0.5], pos: [DECK.hx + 3.95, -0.58, 0], pitch: -Math.atan2(0.85, 8) });
+PROPS.push({ kind: 'plank', shape: 'box', size: [slopeLen / 2, 0.15, RAMP.half], pos: [DECK.hx + RAMP.long / 2 - 0.05, -0.155 - RAMP.drop / 2, 0], pitch: -Math.atan2(RAMP.drop, RAMP.long) });
 
 const box = (kind: Prop['kind'], x: number, z: number, size: V3, lift = 0, o: Partial<Prop> = {}) =>
   PROPS.push({ kind, shape: 'box', size, pos: [x, groundAt(x, z) + size[1] + lift, z], ...o });
@@ -146,7 +169,7 @@ for (let r = 0; r < 4; r++) for (let i = 0; i <= r; i++) {
 PROPS.push({ kind: 'ball', shape: 'ball', size: [2, 0, 0], pos: [-34, groundAt(-34, 22) + 2, 22], mass: 4 });
 // Goal posts for the ball
 for (const s of [-1, 1]) PROPS.push({ kind: 'post', shape: 'cyl', size: [0.25, 2.6, 0], pos: [-26, groundAt(-26, -18 + s * 5) + 2.4, -18 + s * 5], gives: ['post', (s + 1) / 2] });
-export const GOAL = { x: -26, z: -18, half: 5 };
+export const GOAL = { x: -48, z: -20, half: 5 };
 
 const R = rng(7);
 for (let tries = 0; TREES.length < 210 && tries < 4000; tries++) {
@@ -163,15 +186,22 @@ for (let tries = 0; TREES.length < 210 && tries < 4000; tries++) {
 const TOWER = 9.5;
 for (const p of PROPS) if (p.kind === 'crate') { const x = p.pos[0]; p.pos[0] += TOWER; p.pos[1] += groundAt(p.pos[0], p.pos[2]) - groundAt(x, p.pos[2]); }
 for (let k = TREES.length - 1; k >= 0; k--) if (Math.hypot(TREES[k].x - 70 - TOWER, TREES[k].z - 34) < 8) TREES.splice(k, 1);
+// The skittles, the ball and the goal stood where the bench is now, or right beside it. They went further out the same way, each with its own clearing.
+const ALLEY = -7;
+for (const p of PROPS) if (p.kind === 'pin' || p.kind === 'ball' || p.kind === 'post') {
+  const [x, , z] = p.pos, [u, w] = p.kind === 'post' ? [GOAL.x + 26, GOAL.z + 18] : [p.kind === 'ball' ? -11 : ALLEY, 0]; p.pos = [x + u, p.pos[1] + groundAt(x + u, z + w) - groundAt(x, z), z + w];
+  for (let k = TREES.length - 1; k >= 0; k--) if (Math.hypot(TREES[k].x - p.pos[0], TREES[k].z - p.pos[2]) < 9) TREES.splice(k, 1);
+}
+for (let k = TREES.length - 1; k >= 0; k--) if (benchGap(TREES[k].x, TREES[k].z) < 9) TREES.splice(k, 1);
 
 for (let k = TREES.length - 1; k >= 0; k--) if (exitAt(TREES[k].x, TREES[k].z).d < CLEAR + 7) TREES.splice(k, 1);
 
 /** Lost golden cogs. `up` is height over the ground. */
 export const COGS: { pos: V3; hint: string }[] = ([
-  [34, 0, 1.5, 'Just off the ramp'], [78, -36, 1.5, 'Along the lane'], [24, -98, 1.5, 'The far side of the hill'],
+  [FOOT + 7, 0, 1.5, 'Just off the ramp'], [78, -36, 1.5, 'Along the lane'], [24, -98, 1.5, 'The far side of the hill'],
   [-4, -52, 1.6, 'On the summit'], [-95, 11, 5.4, 'Over the jump'], [49, -34, 4.4, 'Up the stone steps'],
   [70 + TOWER, 34, 1.5, 'Under the crates'], [-32, 80, 1.5, 'By the southern bend'], [8, 47, 2.6, 'Out in the pond'],
-  [-58, 22, 1.5, 'Behind the skittles'], [-4, -52, 17, 'High above the summit'], [22, 30, 16, 'Somewhere in the sky'],
+  [-58 + ALLEY, 22, 1.5, 'Behind the skittles'], [-4, -52, 17, 'High above the summit'], [22, 30, 16, 'Somewhere in the sky'],
 ] as [number, number, number, string][]).map(([x, z, up, hint]) => ({ pos: [x, groundAt(x, z) + up, z] as V3, hint }));
 
 /** Errands: something to collect, somewhere to bring it, and a neighbour who is waiting for it. */
@@ -196,11 +226,11 @@ export const HEDGES = [-1, 1].flatMap(s => { const { yard, front, back, gate, r 
 export const inYard = (u: number, w: number): [number, number] => { const [x, , z] = JOBS.find(j => j.look === 'millstone')!.to, c = Math.cos(MILL.yaw), s = Math.sin(MILL.yaw); return [x + c * u + s * w, z - s * u + c * w]; };
 export const JOBS: Job[] = ([
   { id: 'picnic', name: 'A picnic by the lane', item: 'picnic basket', where: 'the picnic blanket', tip: 'Any small car with a magnet will do', thanks: 'Just in time for sandwiches',
-    look: 'basket', size: [0.8, 0.6, 0.65], mass: 1.5, at: [38, 13], to: [82, 10], r: 3.5, stand: 0, color: 0 },
+    look: 'basket', size: [0.8, 0.6, 0.65], mass: 1.5, at: [51, 28], to: [82, 10], r: 3.5, stand: 0, color: 0 },
   { id: 'birdhouse', name: 'A home up high', item: 'bird house', where: 'the tall stump', tip: 'It goes on top, so bring a crane', thanks: 'The sparrows are moving in already',
-    look: 'birdhouse', size: [0.7, 0.8, 0.7], mass: 1.5, at: [56, -22], to: [80, -15], r: 1.9, stand: 4.5, color: 3 },
+    look: 'birdhouse', size: [0.7, 0.8, 0.7], mass: 1.5, at: [56, -24], to: [90, -33], r: 1.9, stand: 4.5, color: 3 },
   { id: 'bench', name: 'A seat with a view', item: 'garden bench', where: 'the knoll by the pond', tip: 'Heavy. The Steam Tractor can back up to it', thanks: 'The whole pond to look at',
-    look: 'bench', size: [0.8, 0.75, 1.5], mass: 5, at: [-34, -6], to: [-30, 47], r: 3.5, stand: 0, color: 2 },
+    look: 'bench', size: [0.8, 0.75, 1.5], mass: 5, at: [-46, -4], to: [-30, 47], r: 3.5, stand: 0, color: 2 },
   { id: 'lantern', name: 'A light for the pond', item: 'big lantern', where: 'the top of the lighthouse', tip: 'Best brought by air', thanks: 'Look at it after dusk',
     look: 'lantern', size: [0.65, 0.85, 0.65], mass: 1.5, at: [-14, 32], to: [30, 57], r: 3.3, stand: 8, color: 1 },
   { id: 'millstone', name: 'A mill without a stone', item: 'millstone', where: 'the foot of the windmill', tip: 'Very heavy, and uphill. Four driven wheels will do it, or a tractor with weight on its nose', thanks: 'The sails are turning. Fresh bread tomorrow',
@@ -244,5 +274,5 @@ const aside = (x: number, z: number, a: V3, b: V3) => { const u = b[0] - a[0], w
 for (let k = LANTERNS.length - 1; k >= 0; k--) { const [x, , z] = LANTERNS[k]; if (linkAt(x, z) < 8 || exitAt(x, z).d < CLEAR + 3 || JOBS.some(j => aside(x, z, j.from, j.to) < 7)) LANTERNS.splice(k, 1); }
 // The long run with the seedlings is for driving flat out, so two lone trees make way.
 for (const j of JOBS) if (j.look === 'seeds') for (let k = TREES.length - 1; k >= 0; k--) if (aside(TREES[k].x, TREES[k].z, j.from, j.to) < 10) TREES.splice(k, 1);
-/** Height of whatever a machine would stand on: the bench deck or the grass. */
-export const floorAt = (x: number, z: number) => (Math.abs(x) < DECK.hx + 0.5 && Math.abs(z) < DECK.hz + 0.5 ? 0 : groundAt(x, z));
+/** Height of whatever a machine would stand on: the bench deck, its ramp or the grass. */
+export const floorAt = (x: number, z: number) => (Math.abs(x) < DECK.hx + 0.5 && Math.abs(z) < DECK.hz + 0.5 ? 0 : x > 0 && x < FOOT && Math.abs(z) < RAMP.half ? lerp(-0.005, -0.005 - RAMP.drop, (x - DECK.hx) / RAMP.long) : groundAt(x, z));

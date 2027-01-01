@@ -9,7 +9,7 @@ const SCALE = ([[0, '#edf2f4'], [0.25, '#f3e7ae'], [0.5, '#f0bf27'], [0.75, '#d6
 export function shadeOf(load: number, out = new THREE.Color()): THREE.Color {
   const x = Math.sqrt(clamp(load, 0, 1)), i = Math.max(1, SCALE.findIndex(s => s[0] >= x)), [a, from] = SCALE[i - 1], [b, to] = SCALE[i]; return out.lerpColors(from, to, (x - a) / (b - a));
 }
-const NAMES: Record<Bond['kind'], string> = { stud: 'joint', teeth: 'gear teeth', chain: 'chain', track: 'track', joint: 'moving joint', link: 'link', shaft: 'joined shaft', box: 'gearbox' };
+const NAMES: Record<Bond['kind'], string> = { stud: 'joint', teeth: 'gear teeth', chain: 'chain', track: 'track', joint: 'moving joint', link: 'link', shaft: 'joined shaft', box: 'gearbox', ring: 'slewing ring', wheel: 'wheel on its axle' };
 
 /** Paints how hard every part is loaded, and points at the place that is closest to its limit. */
 export class StrainView {
@@ -33,7 +33,7 @@ export class StrainView {
     const now = s.top(); if (this.top && !s.bonds.includes(this.top.bond)) this.top = null; if (this.top) this.top.load = Math.max(this.top.bond.load, this.top.load * fade); if (now && (!this.top || now.load > this.top.load * 1.1)) this.top = { bond: now, load: now.load };
     const t = this.top; const warn = !s.quiet && !!t && t.load >= WARN; if (!t || !(this.all ? t.load > 0.05 : warn)) { this.tag.hidden = true; return now?.load ?? 0; }
     const v = this.P.set(...s.where(t.bond)).project(camera); this.tag.hidden = false; this.tag.classList.toggle('near', warn); this.tag.style.visibility = v.z < 1 ? '' : 'hidden'; this.tag.style.transform = `translate(${Math.round((v.x + 1) * innerWidth / 2 + 12)}px, ${Math.round((1 - v.y) * innerHeight / 2 - 40)}px)`;
-    this.due -= dt; if (this.due <= 0) { this.due = 0.12; this.small.textContent = warn && t.load >= 1 ? `! Too much for ${t.bond.kind === 'teeth' ? 'these' : 'this'} ${NAMES[t.bond.kind]}` : warn ? (t.bond.kind === 'teeth' ? '! These gear teeth are near their limit' : `! This ${NAMES[t.bond.kind]} is near its limit`) : `Most strained ${NAMES[t.bond.kind]}`; this.big.textContent = `${Math.round(t.load * 100)} %`; }
+    this.due -= dt; if (this.due <= 0) { this.due = 0.12; this.small.textContent = warn && t.load >= 1 ? `! Too much for ${t.bond.kind === 'teeth' ? 'these' : 'this'} ${(t.bond.name ?? NAMES[t.bond.kind])}` : warn ? (t.bond.kind === 'teeth' ? '! These gear teeth are near their limit' : `! This ${(t.bond.name ?? NAMES[t.bond.kind])} is near its limit`) : `Most strained ${(t.bond.name ?? NAMES[t.bond.kind])}`; this.big.textContent = `${Math.round(t.load * 100)} %`; }
     return now?.load ?? 0;
   }
 }

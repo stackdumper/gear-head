@@ -1,16 +1,21 @@
 import type { V3 } from './math.ts';
 import { ROTS, add, apply, axisOf, cross, dominant, dot, eq, key, mul, sub } from './math.ts';
 import type { Build, Part, PartSpec } from './build.ts';
-import { BOUNDS, cells, defOf, dirOf, discRadius, spec } from './build.ts';
+import { BOUNDS, cells, defOf, dirOf, discRadius, halfStuds, midOf, spec } from './build.ts';
 import { PARTS, cellsOf, orientations, signature } from './parts.ts';
 import { proposeAcross } from './angled.ts';
+import { isHollow, threaded } from './inbox.ts';
 import { pickChain } from './chain.ts';
 import { compile } from './drivetrain.ts';
 import { wantsOut } from './freewheel.ts';
 import { isTrack, pickTrack } from './track.ts';
 import { isShock, pickShock } from './shock.ts';
-import { isDriveshaft, isLink, pickLink } from './link.ts';
-import { drawnOut, lets, proposeBody, strike } from './body.ts';
+import { isDriveshaft, isLink, isRope, pickLink } from './link.ts';
+import { workPlace } from './workparts.ts';
+import { gunPlace } from './gunparts.ts';
+import { finLong, rocketPlace } from './rocketplace.ts';
+import { proposeRack } from './racks.ts';
+import { drawnOut, inHand, lets, proposeBody, strike } from './body.ts';
 
 export interface Ray { o: V3; d: V3 }
 export interface Hit { t: number; point: V3; part: Part | null; cell: V3; normal: V3; rim: boolean }
@@ -52,16 +57,16 @@ export function pick(build: Build, ray: Ray, floor = true): Hit | null {
   for (const p of build.parts) {
     const def = defOf(p), a = axisOf(dirOf(p));
     if (def.layer === 'link') { // chains can be pointed at with an empty hand, and never get in the way of placing
-      const t = floor ? null : isTrack(p) ? pickTrack(build.parts, p, ray) : isShock(p) ? pickShock(p, ray) : isLink(p) || isDriveshaft(p) ? pickLink(p, ray, build.parts) : pickChain(build.parts, p, ray);
+      const t = floor ? null : isTrack(p) ? pickTrack(build.parts, p, ray) : isShock(p) ? pickShock(p, ray) : isLink(p) || isDriveshaft(p) || isRope(p) ? pickLink(p, ray, build.parts) : pickChain(build.parts, p, ray);
       if (t !== null) take({ t, point: at(t), part: p, cell: p.pos, normal: [0, 1, 0], rim: false });
       continue;
     }
     if (def.layer === 'spin') {
-      const h = rayDisc(ray, p.pos, a, discRadius(def), def.wheel || def.gear?.kind === 'worm' ? 0.45 : 0.27);
+      const mid = midOf(p), half = halfStuds(p), h = rayDisc(ray, mid, a, discRadius(def), (def.wheel || def.gear?.kind === 'worm' ? 0.45 : 0.27) + half);
       if (!h) continue;
-      const point = at(h.t), off = sub(point, p.pos);
+      const point = at(h.t), off = sub(point, mid), cell: V3 = half ? [...p.pos] : p.pos; if (half) { const k = h.rim ? off[a] : Math.sign(off[a]) * half; cell[a] = Math.round(mid[a] + Math.max(-half, Math.min(half, k)) - 1e-6); }
       const n: V3 = [0, 0, 0];
-      if (h.rim) { off[a] = 0; take({ t: h.t, point, part: p, cell: p.pos, normal: dominant(off), rim: true }); } else { n[a] = Math.sign(off[a]); take({ t: h.t, point, part: p, cell: p.pos, normal: n, rim: false }); }
+      if (h.rim) { off[a] = 0; take({ t: h.t, point, part: p, cell, normal: dominant(off), rim: true }); } else { n[a] = Math.sign(off[a]); take({ t: h.t, point, part: p, cell, normal: n, rim: false }); }
       continue;
     }
     if (def.shape) { const h = strike(p, ray); if (h) take({ ...h, point: at(h.t), part: p, rim: false }); continue; }
@@ -82,7 +87,7 @@ export function pick(build: Build, ray: Ray, floor = true): Hit | null {
 /** Every step across the grid that is this long, at right angles to an axle. */
 export function besideOffsets(d: number, a: number): V3[] {
   const spots: V3[] = [], [i, j] = [0, 1, 2].filter(k => k !== a);
-  for (let u = -5; u <= 5; u++) for (let v = -5; v <= 5; v++) if (Math.abs(Math.hypot(u, v) - d) < 0.06) { const s: V3 = [0, 0, 0]; s[i] = u; s[j] = v; spots.push(s); }
+  for (let u = -6; u <= 6; u++) for (let v = -6; v <= 6; v++) if (Math.abs(Math.hypot(u, v) - d) < 0.06) { const s: V3 = [0, 0, 0]; s[i] = u; s[j] = v; spots.push(s); }
   return spots;
 }
 
@@ -92,26 +97,33 @@ function turnsAway(build: Build, hit: Hit): boolean {
 }
 /** Where would this tool put its part, given what the cursor is touching? */
 export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; why: string | null } {
-  const def = PARTS[tool.id], list = orientations(def), other = hit.part ? defOf(hit.part) : null, n = def.stretch ? tool.n : 1, own = chosen(tool, hit);
+  const def = PARTS[tool.id], list = orientations(def), other = hit.part ? defOf(hit.part) : null, n = tool.id === 'fin' ? finLong(hit.part, tool.n, tool.sized) : def.stretch ? tool.n : 1, own = chosen(tool, hit);
   const xIs = (d: V3, up?: V3) => Math.max(0, list.findIndex(r => eq(ROTS[r][0], d) && (!up || eq(ROTS[r][1], up))));
   const make = (pos: V3, idx: number): PartSpec => spec(tool.id, pos, list[idx], { n, color: tool.color });
   const done = (part: PartSpec, why: string | null = null) => ({ part, why: why ?? build.blocked(part) });
   const out = add(hit.cell, hit.normal);
   const along = (d: V3) => { const i = list.findIndex(r => axisOf(ROTS[r][0]) === axisOf(d)); return i < 0 ? 0 : i; };
 
+  const rocket = own === null ? rocketPlace(build, tool.id, hit, n, def.shape ? inHand(tool)[2] : 1, !!tool.sized) : null; if (rocket) return done({ ...rocket, color: tool.color });
   if (def.shape) return done(proposeBody(build, tool, hit, own));
+  const geared = own === null || def.layer === 'spin' ? proposeRack(build, tool, hit) : null; if (geared) return done(geared.part, geared.why);
   if (def.layer === 'spin') {
     const onAxle = hit.part && (other!.layer === 'axle' ? hit.part : null);
+    if (def.wheel && halfStuds(def)) { // a broad wheel reaches away from what holds it, or the way the player turned it
+      const way = (d: V3) => list[Math.max(0, list.findIndex(r => eq(ROTS[r][0], d)))], a = axisOf(onAxle ? dirOf(onAxle) : hit.normal), at = onAxle ? hit.cell : out, mine = own !== null && (!onAxle || axisOf(ROTS[own][0]) === a) ? own : null;
+      if (mine !== null) return done({ ...make(at, 0), rot: mine }); if (!hit.part) return done({ ...make(at, 0), rot: way([0, 0, at[2] < 0 ? -1 : 1]) }); if (!onAxle) return done({ ...make(at, 0), rot: way(hit.normal) });
+      const p = { ...make(at, 0), rot: way(dirOf(onAxle)) }; return done({ ...p, rot: build.outward(p) });
+    }
     if (onAxle) return done({ ...make(hit.cell, 0), rot: list[along(dirOf(onAxle))] });
     const corner = proposeAcross(build, tool, hit, d => list[along(d)]); if (corner) return corner;
-    if (def.gear && other?.gear) {
+    if (def.gear && other?.gear && !(other.gear.ring && axisOf(hit.normal) === axisOf(dirOf(hit.part!)))) {
       const g = hit.part!, a = axisOf(dirOf(g)), off = sub(hit.point, g.pos); off[a] = 0;
       const far = Math.hypot(...off);
       if (hit.rim || far > Math.max(0.35, other.gear.r * 0.5)) {
         const d = def.gear.r + other.gear.r, rot = list[along(dirOf(g))];
         // Usually straight out from the rim, but a 3-4-5 triangle lets big gears sit diagonally as well.
         const spots = besideOffsets(d, a);
-        if (!spots.length) { const p = make(add(g.pos, mul(dominant(off), Math.ceil(d))), 0); p.rot = rot; return done(p, `${def.name}s and ${other.name}s never line up on the grid. 16s mesh with 16s; 8, 24 and 40 mesh together`); }
+        if (!spots.length) { const p = make(add(g.pos, mul(dominant(off), Math.ceil(d))), 0); p.rot = rot; return done(p, `${def.name}s and ${other.name}s never line up on the grid. 8T, 24T and 40T join each other, and so do 16T, 32T and 48T`); }
         spots.sort((p, q) => dot(q, off) / Math.hypot(...q) - dot(p, off) / Math.hypot(...p));
         return done({ ...make(add(g.pos, spots[0]), 0), rot });
       }
@@ -131,6 +143,8 @@ export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; w
   if (def.layer === 'axle') {
     let start = out, d = hit.normal;
     if ((own === null || axisOf(ROTS[own][0]) === axisOf(d)) && hit.part && (lets(hit.part, axisOf(d)) || hit.part.id === 'beam' || hit.part.id === 'panel') && (lets(hit.part, axisOf(d)) || hit.part.n === 1 && hit.part.id === 'beam' || axisOf(dirOf(hit.part)) !== axisOf(d)) && !build.axle.has(key(hit.cell))) start = hit.cell; // push it into the hole
+    // Into a box as well, as far as it lets an axle, when at least one more stud fits outside: then it needs no collar.
+    if ((own === null || axisOf(ROTS[own][0]) === axisOf(d)) && hit.part && isHollow(hit.part) && !build.axle.has(key(hit.cell)) && n > 1) { const two = { ...make(hit.cell, along(d)), n: 2 }; if (!eq(dirOf(two), d)) two.pos = out; if (!build.blocked(two)) start = hit.cell; }
     if (!hit.part) d = [0, 0, 1];
     if (hit.rim) d = dirOf(hit.part!);
     const p = own === null ? make(start, along(d)) : { ...make(start, 0), rot: own }, dir = dirOf(p);
@@ -148,6 +162,7 @@ export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; w
       return done({ ...make(hit.cell, 0), rot: own !== null && (n === 1 || axisOf(ROTS[own][0]) !== axisOf(dirOf(hit.part!))) ? own : list[ok[0]] });
     }
   }
+  if (other?.layer === 'axle' && !other.bends && axisOf(hit.normal) !== axisOf(dirOf(hit.part!))) { const p = threaded(build, def.id, hit.cell, hit.part!, own === null ? list : [own, ...list], { color: tool.color }); if (p) return done(p); } // a box goes onto an axle too
   if (def.hub && own === null) return done(make(out, hit.normal[1] ? xIs([0, 0, 1]) : xIs(hit.normal)));
   // Line a shaft up with the shaft we are touching.
   const live = build.parts.some(q => defOf(q).shafts.some((s, k) => {
@@ -170,6 +185,7 @@ export function propose(build: Build, tool: Tool, hit: Hit): { part: PartSpec; w
     const ways = list.filter(r => eq(ROTS[r][0], d)).sort((a, b) => Number(axisOf(ROTS[a][2]) === 1) - Number(axisOf(ROTS[b][2]) === 1));
     return done(spec(tool.id, out, ways[0]));
   }
+  const gun = own === null ? gunPlace(tool.id, hit, list, n) ?? workPlace(tool.id, hit, list) : null; if (gun) return done(spec(tool.id, gun.pos, gun.rot, { n, color: tool.color }));
   // Wings reach out sideways from what they are put on; a flap on top of something stands up as a fin.
   const span = def.air && (hit.normal[1] ? (def.air.steers && hit.part ? 1 : 2) : axisOf(hit.normal));
   const p = own !== null ? { ...make(out, 0), rot: own } : make(out, def.air ? Math.max(0, list.findIndex(r => axisOf(ROTS[r][0]) === span && (span === 1 ? ROTS[r][1][2] : ROTS[r][1][1] === 1))) : def.joint || def.magnet ? xIs(hit.normal) : xIs([1, 0, 0], def.stretch ? undefined : [0, 1, 0]));
@@ -185,6 +201,7 @@ export function carry(build: Build, tool: Tool, held: Carried, hit: Hit): { part
   const def = PARTS[tool.id], { like } = held, own = { channel: like.channel, spin: like.spin, ...(like.tune === undefined ? {} : { tune: like.tune }) };
   if (def.layer !== 'solid' || def.hub) { const r = propose(build, tool, hit); return { part: { ...r.part, ...own }, why: r.why }; }
   const rot = chosen(tool, hit) ?? like.rot;
+  const on = hit.part; if (on && defOf(on).layer === 'axle' && !defOf(on).bends && axisOf(hit.normal) !== axisOf(dirOf(on))) { const p = threaded(build, def.id, hit.cell, on, [rot, ...orientations(def)], { ...own, color: tool.color }); if (p) return { part: p, why: build.blocked(p) }; }
   const out = add(hit.cell, hit.normal), p = spec(tool.id, out, rot, { ...own, n: tool.n, color: tool.color, ...(def.shape ? { high: tool.high, wide: tool.wide } : {}) });
   p.pos = sub(out, sub(cells(p)[held.cell] ?? out, out));
   p.pos = add(p.pos, mul(hit.normal, -Math.min(...cells(p).map(c => dot(sub(c, out), hit.normal)))));

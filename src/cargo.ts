@@ -44,7 +44,7 @@ export class Grip {
   private R: typeof RAPIER_NS; private world: RAPIER_NS.World; private props: { def: Prop; body: Body | null }[];
   private bodies: Body[] = [];
   private parting: { link: RAPIER_NS.ImpulseJoint; t: number }[] = [];
-  constructor(R: typeof RAPIER_NS, world: RAPIER_NS.World, props: { def: Prop; body: Body | null }[]) { this.R = R; this.world = world; this.props = props; }
+  constructor(R: typeof RAPIER_NS, world: RAPIER_NS.World, props: { def: Prop; body: Body | null }[], also: (prop: number) => boolean = () => false) { this.R = R; this.world = world; this.props = props; this.also = also; }
 
   fit(m: Machine, bodies: Body[]) {
     this.bodies = bodies;
@@ -58,7 +58,8 @@ export class Grip {
 
   face(m: Magnet): { at: V3; dir: V3 } { const { p, q } = poseOf(this.bodies[m.body]); return { at: add(p, qrot(q, m.face)), dir: qrot(q, m.dir) }; }
   heldBy(m: Magnet) { return this.holds.find(h => h.mag === m) ?? null; }
-  holding(prop: number) { return this.holds.some(h => h.prop === prop); }
+  /** Held by something that is no magnet. */ private also: (prop: number) => boolean;
+  holding(prop: number) { return this.holds.some(h => h.prop === prop) || this.also(prop); }
 
   /** What each free magnet would pick up right now. */
   reach(): { mag: Magnet; prop: number }[] {

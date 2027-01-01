@@ -1,7 +1,7 @@
 import type { V3 } from './math.ts';
 import { add, axisOf, dot, eq, key, len, mul, sub } from './math.ts';
 import type { Build, Part, PartSpec } from './build.ts';
-import { cells, defOf, dirOf, discRadius, spec } from './build.ts';
+import { cells, defOf, dirOf, discRadius, halfStuds, midOf, spec } from './build.ts';
 import { chainEnds, isChain, nearest, strands, toBox, toStrand } from './chain.ts';
 import { compile } from './drivetrain.ts';
 import { called } from './parts.ts';
@@ -44,8 +44,8 @@ function touches(l: Line, p: PartSpec, gap = THICK, held: V3[] = []): boolean {
   const def = defOf(p), a = axisOf(dirOf(p));
   if (def.layer === 'link') return false;
   if (def.layer === 'spin') {
-    const r = discRadius(def), w = def.wheel ? 0.42 : 0.25;
-    return nearest(l, x => { const o = sub(x, p.pos), h = Math.max(0, Math.abs(o[a]) - w); o[a] = 0; return Math.hypot(h, Math.max(0, len(o) - r)); }) < gap;
+    const r = discRadius(def), w = def.wheel ? 0.42 + halfStuds(p) : 0.25, mid = midOf(p);
+    return nearest(l, x => { const o = sub(x, mid), h = Math.max(0, Math.abs(o[a]) - w); o[a] = 0; return Math.hypot(h, Math.max(0, len(o) - r)); }) < gap;
   }
   const e: V3 = def.layer === 'axle' ? [0.18, 0.18, 0.18] : [0.42, 0.42, 0.42]; if (def.layer === 'axle') e[a] = 0.5;
   return cells(p).some(c => !held.some(h => len(sub(h, c)) < 1.1) && nearest(l, x => toBox(x, c, e)) < gap);

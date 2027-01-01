@@ -46,8 +46,8 @@ function voxels(m: Machine): Map<string, Voxel> {
       const r = d.wheel?.r ?? d.gear?.r ?? d.sprocket?.r ?? 0, w = d.wheel ? Math.min(1, d.wheel.w) : r ? 0.5 : 0.35, f = plain(d.wheel ? KNOBBLY : ROUND);
       if (!r) { for (const c of cells(p)) put(c, { uid: p.uid, body, fill: way(a, 0.1, w), face: f }); continue; }
       const u = (a + 1) % 3, v = (a + 2) % 3, R = Math.ceil(r);
-      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const part = clamp(r + 0.5 - Math.hypot(i, j), 0, 1); if (part < 0.05) continue; const c: V3 = [...p.pos]; c[u] += i; c[v] += j; put(c, { uid: p.uid, body, high: d.wheel && a !== 1 ? 0.4 * r : 0, // the top of a rolling wheel meets the wind twice as fast as its middle, the bottom not at all
-        fill: way(a, part, part * w), face: f }); }
+      for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) { const part = clamp(r + 0.5 - Math.hypot(i, j), 0, 1); if (part < 0.05) continue; for (const q of d.wheel ? cells(p) : [p.pos]) { const c: V3 = [...q]; c[u] += i; c[v] += j; put(c, { uid: p.uid, body, high: d.wheel && a !== 1 ? 0.4 * r : 0, // the top of a rolling wheel meets the wind twice as fast as its middle, the bottom not at all
+        fill: way(a, part, part * w), face: f }); } }
     }
   }
   return out;
@@ -133,7 +133,9 @@ export function foil(angle: number, tip: number, s: Pick<Strip, 'share' | 'long'
 
 // ---- propellers ------------------------------------------------------------------------------------------
 /** What blades of each setting do to how far one turn carries it: made for climbing, for everything, for speed. */
-export const PITCHES = [1, 0.7, 1.4];
+export const PITCHES = [1, 0.7, 1.4, 0.35];
+/** Broad, flat blades for hovering grab more air and slip through it more easily, but are of no use for speed. All other blades are as they always were. */
+const HOVER = { bite: 3, rub: 0.5, tip: 1.6, grab: 2.5 }, PLAIN = { bite: 1, rub: 1, tip: 1, grab: 1 };
 export const pitchOf = (p: { tune?: number }) => PITCHES[(p.tune ?? 0) >> 1] ?? 1;
 /** The air a propeller has to grab hold of, for each square stud of its circle. */
 const GRAB = 0.2;
@@ -143,10 +145,12 @@ export interface Blown { /** thrust along its axle, and how much less it is for 
  * then its shaft pays at least for what it pulls. A big slow one moves much air a little, and wastes less than a small fast one.
  */
 export function propeller(d: Prop, tune: number | undefined, w: number, along: number): Blown {
-  const hand = bladesOf({ tune }), screw = d.screw * pitchOf({ tune }), slip = w * hand * screw - along, way = Math.sign(slip) || 1, pace = Math.hypot(w, along / (3 * d.r)), noise = 1 / (1 + (Math.abs(w) / d.tip) ** 4), c = d.bite * pace * noise;
-  let k = c, wash = 0; if (slip * w * hand > 0) { const G = GRAB * Math.PI * d.r * d.r, V = Math.max(0, along * way), b = G * V + c; wash = (Math.sqrt(b * b + 4 * G * c * Math.abs(slip)) - b) / (2 * G); k = (G * (V + wash) * wash) / Math.max(1e-6, Math.abs(slip)); } else k = c * 0.4; // the wind turns it instead
-  const stiff = k * screw * screw + d.rub * pace * (2 - noise); return { thrust: k * slip, grip: k, wash: 2 * wash * way, stiff, free: stiff > 1e-9 ? (k * screw * hand * along) / stiff : 0 };
+  const b = (tune ?? 0) >> 1 === 3 ? HOVER : PLAIN, hand = bladesOf({ tune }), screw = d.screw * pitchOf({ tune }), slip = w * hand * screw - along, way = Math.sign(slip) || 1, pace = Math.hypot(w, along / (3 * d.r)), noise = 1 / (1 + (Math.abs(w) / (d.tip * b.tip)) ** 4), c = d.bite * b.bite * pace * noise;
+  let k = c, wash = 0; if (slip * w * hand > 0) { const G = GRAB * (d.grab ?? 1) * b.grab * Math.PI * d.r * d.r, V = Math.max(0, along * way), s = G * V + c; wash = (Math.sqrt(s * s + 4 * G * c * Math.abs(slip)) - s) / (2 * G); k = (G * (V + wash) * wash) / Math.max(1e-6, Math.abs(slip)); } else k = c * 0.4; // the wind turns it instead
+  const stiff = k * screw * screw + d.rub * b.rub * pace * (2 - noise); return { thrust: k * slip, grip: k, wash: 2 * wash * way, stiff, free: stiff > 1e-9 ? (k * screw * hand * along) / stiff : 0 };
 }
+/** The same blades in air that is only this thick: they pull less and are held back less, and the wind behind them is as fast. */
+export const thinned = (b: Blown, air: number): Blown => (air === 1 ? b : { ...b, thrust: b.thrust * air, grip: b.grip * air, stiff: b.stiff * air });
 /** Which wings stand in the wind of which propeller; the wind fades as it goes back. */
 export function washes(list: Strip[], fans: { body: number; at: V3; axis: V3; r: number }[]) {
   for (const s of list) { s.wash = []; fans.forEach((f, i) => { if (f.body !== s.body) return; const d = sub(s.at, f.at), x = dot(d, f.axis), off = len(sub(d, mul(f.axis, x))), part = clamp(f.r + 0.5 - off, 0, 1) * Math.exp(-Math.abs(x) / 25); if (Math.abs(x) > 0.6 && part > 0.02) s.wash.push([i, part * Math.sign(-x)]); }); }

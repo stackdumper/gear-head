@@ -3,6 +3,9 @@ import { ROTS, add, apply, axisOf, eq, key, mul, signOf } from './math.ts';
 import type { Part } from './build.ts';
 import { cells, defOf, dirOf, meshes } from './build.ts';
 import { bulk } from './body.ts';
+import { bearing, grips, isRing, ontop, ringNotes } from './faces.ts';
+import type { RackMesh } from './racks.ts';
+import { fitRacks } from './racks.ts';
 import { crossTeeth, angledNotes } from './angled.ts';
 import { chainEnds, isChain, teethOf } from './chain.ts';
 import { isShock, shockEnds } from './shock.ts';
@@ -10,15 +13,24 @@ import type { Track } from './track.ts';
 import { fitTracks, isTrack, trackEnds } from './track.ts';
 import type { Freedom, LinkHold } from './link.ts';
 import { looseEnds } from './loose.ts';
-import { driveEnds, holdLinks, isDriveshaft, isLink, linkEnds } from './link.ts';
+import { FROZEN, driveEnds, holdLinks, isDriveshaft, isFixed, isLink, isRope, linkEnds } from './link.ts';
 import type { Bend, Floating } from './ujoint.ts';
 import { turningNotes } from './direction.ts';
 import { diffNotes } from './diffs.ts';
 import { freewheelNotes } from './freewheel.ts';
 import { boxNotes, startsIn } from './gearbox.ts';
 import { batteryNotes, rides } from './battery.ts';
+import { coolingNotes } from './cooling.ts';
+import { gunNotes } from './guns.ts';
+import { roomNotes } from './wheelroom.ts';
+import { letGoNotes } from './release.ts';
+import { rocketNotes } from './rocketfacts.ts';
+import { copterNotes } from './rotors.ts';
+import type { Tied } from './works.ts';
+import { tieRopes, workNotes } from './works.ts';
 import { SPLIT, drivenFrom, floating, isBend, pullsApart } from './ujoint.ts';
-import { DIFF_REDUCTION, WORM_REDUCTION, isDiff, ratioOf } from './parts.ts';
+import { DIFF_REDUCTION, WORM_REDUCTION, isCorner, isDiff, ratioOf, shaftAt } from './parts.ts';
+import { openEnds } from './inbox.ts';
 
 /**
  * The machine as a set of rigid bodies plus a set of shafts.
@@ -29,7 +41,7 @@ import { DIFF_REDUCTION, WORM_REDUCTION, isDiff, ratioOf } from './parts.ts';
  * exact and a train that cannot turn is detected rather than fought over.
  */
 export interface Node { inertia: number; parts: Set<number>; body: number; loose: boolean; axis: number }
-export interface Constraint { terms: [number, number][]; gearbox?: { part: number; /** speed of the far end for one turn of the near one */ ratio: (gear: number) => number }; /** only counts while this clutch is joined */ clutch?: number; /** that clutch is a freewheel: its yellow side comes first */ oneway?: boolean; /** holds a shaft still */ still?: boolean; /** the worm whose thread this is */ worm?: number; /** the two gears that mesh or share a chain */ mates?: [number, number]; chain?: number; /** wheels that share this track */ track?: number }
+export interface Constraint { terms: [number, number][]; gearbox?: { part: number; /** speed of the far end for one turn of the near one */ ratio: (gear: number) => number }; /** only counts while this clutch is joined */ clutch?: number; /** that clutch is a freewheel: its yellow side comes first */ oneway?: boolean; /** holds a shaft still */ still?: boolean; /** the worm whose thread this is */ worm?: number; /** the box whose bevels these are */ corner?: number; /** the two gears that mesh or share a chain */ mates?: [number, number]; chain?: number; /** wheels that share this track */ track?: number }
 export interface Joint { part: Part; a: number; b: number; node: number; dir: V3; kind: 'turn' | 'slide' | 'hinge' | 'servo'; /** positive grid axis it turns about or slides along */ about: V3 }
 export interface Machine {
   parts: Part[];
@@ -43,6 +55,8 @@ export interface Machine {
   shocks: { part: Part; a: number; b: number }[];
   /** links with the bodies at their two ends, and drive shafts with the shafts they join and the bodies that carry those */
   links: LinkHold[]; drives: { part: Part; nodes: [number, number]; sides: [number, number] }[];
+  /** links with fixed ends that hold: both their ends are on one body */ fixed: Part[];
+  /** ropes between two parts, and the winch that winds each */ ropes: Tied[];
   /** can these two bodies still move against each other? */
   play: (a: number, b: number) => boolean;
   /** universal joints that work, the axles that float between two of them, and for shafts driven through one, the body the drive comes from */
@@ -50,6 +64,7 @@ export interface Machine {
   /** `why` is set when the chain cannot stay on; `apart` when that is because its ends move, not because the build is unfinished */
   chains: { part: Part; a: Part; b: Part; why: string | null; apart: boolean }[];
   /** tracks, and the wheels they go round */ tracks: Track[];
+  /** gears that run on racks, and how far every rack guide lets go each way */ racks: RackMesh[]; travel: Map<number, [number, number]>;
   /** wheel uid -> the hub that carries it; also for a Hub motor between the two */
   hubOf: Map<number, Part>;
   main: number;
@@ -70,11 +85,12 @@ class Union {
 /** One stud of a shaft: which part it belongs to, the line it lies on, and the ways it can be joined to a neighbour. */
 export interface Seg { part: Part; shaft: number; cell: V3; axis: number; ports: V3[] }
 export function segments(parts: Part[]): Seg[] {
+  const open = openEnds(parts);
   return parts.flatMap(p => {
     const def = defOf(p), R = ROTS[p.rot];
     const defs = def.id === 'axle'
-      ? Array.from({ length: p.n }, (_, i) => ({ cell: [i, 0, 0] as V3, axis: [1, 0, 0] as V3, ports: [[1, 0, 0], [-1, 0, 0]] as V3[], s: 0 }))
-      : def.shafts.map((s, i) => ({ ...s, s: def.engine ? 0 : i }));
+      ? Array.from({ length: p.n }, (_, i) => ({ cell: [i, 0, 0] as V3, axis: [1, 0, 0] as V3, ports: ([[1, 0, 0], [-1, 0, 0]] as V3[]).filter(v => i !== (v[0] > 0 ? p.n - 1 : 0) || open(add(p.pos, apply(R, [i, 0, 0])), apply(R, v))), s: 0 }))
+      : def.shafts.map((s, i) => ({ ...s, s: shaftAt(def, i) }));
     return defs.map(s => ({ part: p, shaft: s.s, cell: add(p.pos, apply(R, s.cell)), axis: axisOf(apply(R, s.axis)), ports: s.ports.map(v => apply(R, v)) }));
   });
 }
@@ -85,8 +101,10 @@ export const buttsOn = (s: Seg, o: Seg, d: V3) => o.axis === s.axis && o.ports.s
 export const pair = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 /** The name of the place where two shafts are joined end to end: `cell` is the stud on the lower side. */
 export const sheared = (cell: V3, axis: number) => `cut:${key(cell)}|${axis}`;
-/** The name of what is inside a gearbox: once that is gone, its two ends turn apart. */
+/** The name of what is inside a gearbox or a T-box: once that is gone, its two ends turn apart. */
 export const stripped = (uid: number) => `box:${uid}`;
+/** The name of what holds a broad wheel on. */
+export const lostWheel = (uid: number) => `wheel:${uid}`;
 /** `cuts` are connections that gave way on a drive: pairs of parts, places where joined shafts parted, the insides of gearboxes, and `off:` with the uid of a link or chain. */
 export function compile(parts: Part[], cuts?: Set<string>): Machine {
   const notes: Machine['notes'] = [];
@@ -96,28 +114,29 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
   // ---- structure -------------------------------------------------------------------------
   const bu = new Union(); const bid = new Map<number, number>();
   for (const p of parts) bid.set(p.uid, bu.add());
-  const headCell = (p: Part): V3 => add(p.pos, mul(dirOf(p), defOf(p).cells.length));
   for (const p of parts) {
     if (defOf(p).layer !== 'solid') continue;
-    const head = defOf(p).joint ? headCell(p) : null;
     for (const c of cells(p)) for (const d of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]] as V3[]) {
       const at = add(c, d), q = solidAt.get(key(at));
       if (!q || q === p || cuts?.has(pair(p.uid, q.uid))) continue;
-      if (head && eq(at, head)) continue; // held by the moving face, not the housing
-      if (defOf(q).joint && eq(c, headCell(q))) continue;
+      if (!grips(p, c, at) || !grips(q, at, c)) continue; // held by the moving face, not the housing
       bu.join(bid.get(p.uid)!, bid.get(q.uid)!);
     }
   }
 
+  const above = new Map(parts.filter(isRing).map(p => [p.uid, ontop(p, solidAt, q => !!cuts?.has(pair(p.uid, q.uid)))])); // all of it is bolted to the deck of the ring
+  for (const l of above.values()) for (const q of l) bu.join(bid.get(l[0].uid)!, bid.get(q.uid)!);
+
   // ---- shafts ----------------------------------------------------------------------------
   const nu = new Union(), first = new Map<string, number>();
+  const off = new Set(cuts?.size ? parts.filter(p => cuts.has(lostWheel(p.uid))).map(p => p.uid) : []); // wheels that broke off
   const segs = segments(parts).map(s => { const k = `${s.part.uid}:${s.shaft}`; if (!first.has(k)) first.set(k, nu.add()); return { ...s, id: first.get(k)! }; });
   const at = new Map<string, typeof segs>();
   for (const s of segs) { const k = key(s.cell); if (at.has(k)) at.get(k)!.push(s); else at.set(k, [s]); }
   for (const s of segs) {
-    for (const o of at.get(key(s.cell))!) if (o.axis === s.axis && o.part !== s.part) nu.join(s.id, o.id); // threaded on
+    for (const o of at.get(key(s.cell))!) if (o.axis === s.axis && o.part !== s.part && !(off.size && (off.has(s.part.uid) || off.has(o.part.uid)))) nu.join(s.id, o.id); // threaded on
     for (const d of s.ports) for (const o of at.get(key(add(s.cell, d))) ?? [])
-      if (buttsOn(s, o, d) && !cuts?.has(sheared(d[s.axis] > 0 ? s.cell : o.cell, s.axis))) nu.join(s.id, o.id); // butted together
+      if (buttsOn(s, o, d) && !(off.size && s.part !== o.part && (off.has(s.part.uid) || off.has(o.part.uid))) && !cuts?.has(sheared(d[s.axis] > 0 ? s.cell : o.cell, s.axis))) nu.join(s.id, o.id); // butted together
   }
 
   const nodes: Node[] = [], nodeIdx = new Map<number, number>();
@@ -134,7 +153,7 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
     if (!node.parts.has(s.part.uid)) {
       node.parts.add(s.part.uid);
       const r = def.gear?.r ?? def.sprocket?.r ?? def.wheel?.r ?? def.prop?.r ?? 0;
-      node.inertia += r ? 0.5 * def.mass * r * r : def.engine ? Math.max(0.35, def.mass * 0.07) : 0.05;
+      node.inertia += r ? 0.5 * def.mass * r * r : def.engine ? def.engine.rotor ?? Math.max(0.35, def.mass * 0.07) : 0.05;
     }
   }
   // ---- who holds each shaft --------------------------------------------------------------
@@ -143,13 +162,13 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
   for (const s of segs) {
     const n = nodeOf(s.id);
     if (defOf(s.part).layer === 'solid') hold(n, s.part);
-    const inside = solidAt.get(key(s.cell));
+    if (off.has(s.part.uid)) continue; const inside = solidAt.get(key(s.cell));
     if (inside && inside !== s.part) hold(n, inside);
   }
   // A wheel or gear pushed against a beam is pinned there and rolls freely.
   for (const s of segs) {
     const n = nodeOf(s.id);
-    if (holders.has(n) || defOf(s.part).layer !== 'spin') continue;
+    if (holders.has(n) || defOf(s.part).layer !== 'spin' || off.has(s.part.uid)) continue;
     for (const d of s.ports) { const q = solidAt.get(key(add(s.cell, d))); if (q) { hold(n, q); break; } }
   }
   const bending = new Set(parts.filter(isBend).map(p => p.uid)); // these belong to both sides, and must not weld them together
@@ -169,7 +188,10 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
   for (const c of chained) bu.join(bid.get(c.part.uid)!, bid.get(c.a.uid)!); // drawn with its first sprocket, holds nothing together
   for (const p of parts) if (isShock(p)) { const e = shockEnds(p, parts); if (e) bu.join(bid.get(p.uid)!, bid.get(e[0].uid)!); } // likewise
   for (const p of parts) { const e = isTrack(p) && trackEnds(p, parts); if (e) bu.join(bid.get(p.uid)!, bid.get(e[0].uid)!); }
-  for (const p of parts) { const q = isLink(p) ? linkEnds(p, parts)?.[0] : isDriveshaft(p) ? driveEnds(p, parts)?.[0].part : null; if (q) bu.join(bid.get(p.uid)!, bid.get(q.uid)!); }
+  for (const p of parts) { const q = isLink(p) || isRope(p) ? linkEnds(p, parts)?.[0] : isDriveshaft(p) ? driveEnds(p, parts)?.[0].part : null; if (q) bu.join(bid.get(p.uid)!, bid.get(q.uid)!); }
+  // A fixed link makes one piece of what it joins. Remember what was apart without it, for the advice.
+  const firm = parts.filter(p => isFixed(p) && !cuts?.has(`off:${p.uid}`) && linkEnds(p, parts)), loose = firm.length ? new Map(parts.map(p => [p.uid, bu.find(bid.get(p.uid)!)])) : null, frozen = (p: Part, q: Part) => !!loose && loose.get(p.uid) !== loose.get(q.uid);
+  for (const p of firm) { const [q, r] = linkEnds(p, parts)!; bu.join(bid.get(q.uid)!, bid.get(r.uid)!); }
 
   const bodies: Part[][] = [], bodyIdx = new Map<number, number>(), bodyOf = new Map<number, number>();
   for (const p of parts) {
@@ -179,14 +201,12 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
     bodies[i].push(p); bodyOf.set(p.uid, i);
   }
   for (const n of nodes) n.body = bodyOf.get([...n.parts].find(u => !bending.has(u)) ?? [...n.parts][0])!;
-  const mass = (b: Part[]) => b.reduce((m, p) => m + defOf(p).mass * bulk(p) + (p.id === 'seat' ? 1000 : 0), 0);
-  let main = 0;
-  bodies.forEach((b, i) => { if (mass(b) > mass(bodies[main])) main = i; });
+  let main = heaviest(bodies, []);
 
   // ---- ratios ----------------------------------------------------------------------------
   const constraints: Constraint[] = [];
   const gears = parts.filter(p => defOf(p).gear);
-  gears.forEach((p, i) => { for (const q of gears.slice(i + 1)) if (meshes(p, q) && !cuts?.has(pair(p.uid, q.uid)))
+  gears.forEach((p, i) => { for (const q of gears.slice(i + 1)) if (meshes(p, q) && !cuts?.has(pair(p.uid, q.uid)) && !((isRing(p) || isRing(q)) && bodyOf.get(p.uid) !== bodyOf.get(q.uid)))
     if (defOf(p).gear!.kind || defOf(q).gear!.kind) {
       const [a, b] = crossTeeth(p, q), worm = [p, q].find(g => defOf(g).gear!.kind === 'worm');
       constraints.push({ terms: [[shaft(p.uid, 0), a], [shaft(q.uid, 0), b]], mates: [p.uid, q.uid], ...(worm ? { worm: worm.uid } : {}) });
@@ -194,32 +214,34 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
   const joints: Joint[] = [];
   for (const p of parts) {
     const R = ROTS[p.rot], sx = signOf(R[0]), sz = signOf(R[2]);
-    if (p.id === 'corner' || p.id === 'tee') constraints.push({ terms: [[shaft(p.uid, 0), sx], [shaft(p.uid, 1), sz]] });
+    if (isCorner(p.id) && !cuts?.has(stripped(p.uid))) constraints.push({ terms: [[shaft(p.uid, 0), sx], [shaft(p.uid, 1), sz]], corner: p.uid });
     if (p.id === 'worm') constraints.push({ terms: [[shaft(p.uid, 0), sx], [shaft(p.uid, 1), sz * WORM_REDUCTION]] });
     if (isDiff(p.id)) constraints.push({ terms: [[shaft(p.uid, 0), sx], [shaft(p.uid, 1), sz * DIFF_REDUCTION / 2], [shaft(p.uid, 2), sz * DIFF_REDUCTION / 2]] });
     const box = defOf(p).box; if (box && !cuts?.has(stripped(p.uid))) constraints.push({ terms: [[shaft(p.uid, 1), 1], [shaft(p.uid, 0), -ratioOf(box, 1)]], gearbox: { part: p.uid, ratio: g => ratioOf(box, g) } });
     if (defOf(p).clutch) { const k = defOf(p).lock ? 1 : 0; constraints.push({ terms: [[shaft(p.uid, k), 1], [shaft(p.uid, k + 1), -1]], clutch: p.uid, ...(defOf(p).oneway ? { oneway: true } : {}) }); }
     const kind = defOf(p).joint;
     if (kind) {
-      const q = solidAt.get(key(headCell(p)));
+      const q = above.get(p.uid)?.[0] ?? ontop(p, solidAt)[0]; if (cuts?.has(bearing(p.uid))) continue;
       if (!q) { notes.push({ uid: p.uid, text: 'Nothing is attached to the yellow face' }); continue; }
       if (cuts?.has(pair(p.uid, q.uid))) continue;
       const a = bodyOf.get(p.uid)!, b = bodyOf.get(q.uid)!;
-      if (a === b) notes.push({ uid: p.uid, text: 'What it should move is also joined to the frame, so it is stuck' });
+      if (a === b) notes.push({ uid: p.uid, text: frozen(p, q) ? `${FROZEN} holds both its sides together, so it is stuck. Set the ends of that link to Automatic, or move it` : 'What it should move is also joined to the frame, so it is stuck' });
       else {
-        const about: V3 = [0, 0, 0]; about[axisOf(R[kind === 'hinge' ? 2 : 0])] = 1;
+        const about: V3 = [0, 0, 0]; about[axisOf(R[kind === 'hinge' || p.id === 'rail' || defOf(p).glides ? 2 : 0])] = 1; // a recoil slide goes along its face, not out of it
         joints.push({ part: p, a, b, node: defOf(p).shafts.length ? shaft(p.uid, 0) : -1, dir: dirOf(p), kind, about });
       }
     }
   }
+  for (const j of joints) if (isRing(j.part) && j.b === main) main = j.a; // a driver up in the turret still drives what is below it
+  const { racks, travel } = fitRacks({ parts, bodyOf, joints, constraints, shaft }, notes, (a, b) => !!cuts?.has(pair(a, b)));
   const shocks: Machine['shocks'] = [];
   for (const p of parts) if (isShock(p)) {
     const e = shockEnds(p, parts); if (!e) continue;
     const a = bodyOf.get(e[0].uid)!, b = bodyOf.get(e[1].uid)!;
-    if (a === b) notes.push({ uid: p.uid, text: 'Both ends are on the same piece, so it cannot squeeze. Put a hinge between them' });
+    if (a === b) notes.push({ uid: p.uid, text: frozen(...e) ? `${FROZEN} holds both its ends still, so it cannot squeeze. Set the ends of that link to Automatic` : 'Both ends are on the same piece, so it cannot squeeze. Put a hinge between them' });
     else shocks.push({ part: p, a, b });
   }
-  const rods = parts.filter(p => isLink(p) && !cuts?.has(`off:${p.uid}`)).flatMap(part => { const e = linkEnds(part, parts); return e ? [{ part, a: bodyOf.get(e[0].uid)!, b: bodyOf.get(e[1].uid)! }] : []; });
+  const rods = parts.filter(p => isLink(p) && !isFixed(p) && !cuts?.has(`off:${p.uid}`)).flatMap(part => { const e = linkEnds(part, parts); return e ? [{ part, a: bodyOf.get(e[0].uid)!, b: bodyOf.get(e[1].uid)! }] : []; });
   const { holds: links, free } = rods.length ? holdLinks(rods, joints, bodies.length) : { holds: [], free: null }, play = (a: number, b: number) => a !== b && (!free || free.loose(a, b) > 0);
   const linked = bodies.map((_, i) => i); // bodies that joints and links connect
   for (const j of [...joints, ...links]) { const a = linked[j.a], b = linked[j.b]; linked.forEach((g, i) => { if (g === b) linked[i] = a; }); }
@@ -295,7 +317,7 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
     if (bend === undefined) notes.push({ uid: u[0], text: 'Not held by a beam, so it will fall off' });
     else notes.push({ uid: bend, text: u.length === 1 ? 'It needs a shaft on both sides' : 'It holds nothing up. Run the shaft beyond it through a beam, or put a second universal joint at its other end' });
   }
-  const m: Machine = { parts, bodyOf, bodies, nodes, shaft, constraints, joints, shocks, links, drives, play, bends, floats: [...hung].map(([node, f]) => ({ ...f, node })), drivenFrom: new Map(), chains, tracks, hubOf, main, stops, free, notes };
+  const m: Machine = { parts, bodyOf, bodies, nodes, shaft, constraints, joints, shocks, links, drives, fixed: firm, ropes: tieRopes(parts, bodyOf, notes, cuts), play, bends, floats: [...hung].map(([node, f]) => ({ ...f, node })), drivenFrom: new Map(), chains, tracks, racks, travel, hubOf, main, stops, free, notes };
   if (through.length) m.drivenFrom = drivenFrom(nodes, through, constraints.filter(c => turned.includes(c) || !through.some(t => t[0] === c.terms[0][0] && t[1] === c.terms[1]?.[0])), nodes.map(n => n.body), new Set(parts.filter(p => defOf(p).engine).map(p => shaft(p.uid, 0))));
   notes.push(...angledNotes(m));
   const N = freedom(m, () => 1, startsJoined(m));
@@ -305,14 +327,20 @@ export function compile(parts: Part[], cuts?: Set<string>): Machine {
     else if (nodes[n].parts.size === 1) notes.push({ uid: p.uid, text: 'Not connected to anything yet' });
   }
   notes.push(...turningNotes(m));
+  const roped = new Set(m.ropes.flatMap(r => (r.a === r.b ? [] : [linked[r.a], linked[r.b]])));
   if (parts.some(p => defOf(p).layer === 'solid')) bodies.forEach((b, i) => {
-    if (linked[i] === linked[main] || bodies.findIndex((c, k) => linked[k] === linked[i] && c.some(p => defOf(p).layer === 'solid')) !== i || shocks.some(s => s.a === i || s.b === i) || b.every(p => defOf(p).layer !== 'solid')) return;
+    if (linked[i] === linked[main] || bodies.findIndex((c, k) => linked[k] === linked[i] && c.some(p => defOf(p).layer === 'solid')) !== i || roped.has(linked[i]) || shocks.some(s => s.a === i || s.b === i) || b.every(p => defOf(p).layer !== 'solid')) return;
     notes.push({ uid: b[0].uid, text: 'Not attached to the rest of the machine' });
   });
-  notes.push(...batteryNotes(m), ...sways, ...diffNotes(m), ...boxNotes(m), ...freewheelNotes(m));
+  notes.push(...batteryNotes(m), ...coolingNotes(m), ...sways, ...diffNotes(m), ...boxNotes(m), ...freewheelNotes(m), ...gunNotes(m), ...roomNotes(m), ...workNotes(m), ...ringNotes(m, meshes)); letGoNotes(m, cuts); rocketNotes(m, cuts); notes.unshift(...copterNotes(m, cuts));
   return m;
 }
 
+/** The heaviest of these bodies, where the seat counts for a thousand more. A driver up in a turret still drives what is below it. */
+export function heaviest(bodies: Part[][], joints: Joint[], among = bodies.map((_, i) => i)): number {
+  const mass = (b: Part[]) => b.reduce((m, p) => m + defOf(p).mass * bulk(p) + (p.id === 'seat' ? 1000 : 0), 0); let main = among[0] ?? 0, most = mass(bodies[main] ?? []);
+  for (const i of among) { const w = mass(bodies[i]); if (w > most) { most = w; main = i; } } for (const j of joints) if (isRing(j.part) && j.b === main && among.includes(j.a)) main = j.a; return main;
+}
 /** Whether each clutch begins joined or open. */
 const startsJoined = (m: Machine) => { const open = new Set(m.parts.filter(p => defOf(p).clutch && (!p.tune || m.stops.has(p.uid))).map(p => p.uid)); return (uid: number) => !open.has(uid); };
 

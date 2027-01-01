@@ -25,7 +25,7 @@ export class ErrandCard {
 
   update(sim: Sim, errands: Errands, at: [number, number], yaw: number) {
     const set = (e: HTMLElement, t: string) => { if (e.textContent !== t) e.textContent = t; };
-    const goal = errands.goal(sim), { grip } = sim, reach = grip.holds.length ? [] : grip.reach(), can = grip.magnets.length > 0;
+    const goal = errands.goal(sim), { grip } = sim, reach = grip.holds.length ? [] : grip.reach(), can = grip.magnets.length > 0 || sim.works.jaws.length > 0;
     const idea = goal ? null : this.idea(); this.card.hidden = !goal && !idea; this.way.hidden = !goal;
     // With every errand done there is still something to build for.
     if (idea) { set(this.count, 'Something to try'); set(this.title, idea.name); set(this.text, idea.text); this.tip.hidden = this.back.hidden = this.skip.hidden = true; }

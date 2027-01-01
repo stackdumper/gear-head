@@ -46,6 +46,13 @@ export function electricView(id: string, mesh: (g: Geo, m: THREE.Material, to?: 
       for (const z of [-0.74, 0.74]) for (const [x, d] of [[-0.45, -1], [2.45, 1]] as const) { const turns = spin(0, [1, 0, 0], [x, Y, z]); mesh(geo(`twinrotor${d}`, () => join(rod(0.33, 0.06), ...round(6, () => box(0.05, 0.2, 0.09, [d * 0.045, 0.2, 0], 0.01)))), YELLOW(), turns); }
       return true;
     }
+    case 'racemotor': { // a small open bell that turns round its windings, on a foot with three wires
+      mesh(geo('racefoot', () => join(rod(0.4, 0.14, [-0.42, 0, 0]), ...round(4, () => box(0.14, 0.12, 0.62, [-0.42, 0.18, 0], 0.03)))), DARK());
+      mesh(geo('racewire', () => join(...round(9, () => rod(0.085, 0.46, [0, 0.24, 0], 0.085, 10)))), COPPER());
+      mesh(geo('racecable', () => join(...[-0.12, 0, 0.12].map(z => cable(0.045, [-0.38, 0.3, z], [-0.4, 0.44, z], [-0.5, 0.5, z])))), CABLE());
+      const turns = spin(0); mesh(geo('racebell', () => join(ring(0.4, 0.07, [-0.2, 0, 0]), ring(0.4, 0.07, [0.22, 0, 0]), ...round(7, () => box(0.46, 0.07, 0.16, [0, 0.4, 0], 0.02)), rod(0.43, 0.12, [0.34, 0, 0], 0.3), rod(0.12, 0.2, [0.44, 0, 0]))), SEA(), turns);
+      mesh(geo('racenut', () => rod(0.17, 0.08, [0.44, 0, 0], 0.17, 6)), YELLOW(), turns); return true;
+    }
     case 'battery': { // a dark crate with a ribbed belly, a flash on each side and four lights that say full
       mesh(geo('packcase', () => join(box(1.92, 0.7, 0.92, [0.5, -0.12, 0], 0.09), ...Array.from({ length: 7 }, (_, i) => box(0.1, 0.62, 0.98, [-0.34 + i * 0.28, -0.13, 0], 0.02)))), DARK());
       mesh(geo('packlid', () => box(1.94, 0.2, 0.96, [0.5, 0.32, 0], 0.07)), SEA());

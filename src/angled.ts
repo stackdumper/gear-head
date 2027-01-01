@@ -54,7 +54,7 @@ export function tangled(p: PartSpec, q: PartSpec): string | null {
 export function proposeAcross(build: Build, tool: Tool, hit: Hit, along: (d: V3) => number): { part: PartSpec; why: string | null } | null {
   const def = PARTS[tool.id], t = def.gear, g = hit.part, h = g && defOf(g).gear;
   if (!t || !h || !t.kind && !h.kind) return null;
-  const a = axisOf(dirOf(g!)), off = sub(hit.point, g!.pos), side = Math.sign(off[a]) || 1; off[a] = 0;
+  const a = axisOf(dirOf(g!)), off = sub(hit.point, g!.pos), side = Math.sign(off[a]) || 1, deck = h.ring && hit.normal[a] !== 0; off[a] = 0; if (deck) return null; // on top of a slewing ring, not at its rim
   if (!hit.rim && (h.kind === 'worm' || Math.hypot(...off) <= Math.max(0.35, h.r * 0.5))) return null;
   const at = (pos: V3, axis: V3) => spec(tool.id, pos, along(axis), { color: tool.color });
   // The four ways out from this gear, nearest to the cursor first.
@@ -69,7 +69,7 @@ export function proposeAcross(build: Build, tool: Tool, hit: Hit, along: (d: V3)
   if (t.kind === 'bevel' || h.kind === 'bevel') return { part: at(add(g!.pos, mul(o, Math.ceil(d))), unit(a)), why: BEVELS_ONLY };
   const part = at(add(g!.pos, mul(o, Math.ceil(d))), t.kind === h.kind ? unit(a) : cross(unit(a), o));
   if (t.kind === h.kind) return { part, why: ACROSS };
-  return { part, why: d % 1 ? 'Worms and 16T gears never line up on the grid. Use an 8T, 24T or 40T' : build.blocked(part) };
+  return { part, why: d % 1 ? '16T, 32T and 48T gears never line up with a worm. Use an 8T, 24T or 40T' : build.blocked(part) };
 }
 
 /** Every shaft reached from `from` through teeth and chains, without passing through this worm's own thread. */

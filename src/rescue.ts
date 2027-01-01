@@ -6,8 +6,11 @@ import { qinv, qrot } from './math.ts';
 import { KEY_NAMES } from './controls.ts';
 import { driving } from './freewheel.ts';
 import type { Sim } from './sim.ts';
-import { JOBS, LANTERNS, POND, PROPS, SIZE, TREES, frame, groundAt } from './world.ts';
-import { DECK_HALF, SEA, at as here, landAt, roadsIn, sample } from './land.ts';
+import { softAt } from './soft.ts';
+import { feetOf, mudSays } from './stuck.ts';
+import { JOBS, LANTERNS, POND, PROPS, SIZE, TREES, benchGap, floorAt, frame, groundAt } from './world.ts';
+import { DECK_HALF, at as here, landAt, waterLevel, roadsIn, sample } from './land.ts';
+import { onRidge, onTop } from './ridge.ts';
 import { ROCK, SORTS, fences, plants, poles, signs, trunk } from './plants.ts';
 
 const FIXED: [number, number, number][] = [
@@ -27,13 +30,18 @@ function wild(x: number, z: number): [number, number, number][] {
   for (const q of roadsIn(X - r, Z - r, X + r, Z + r)) { poles(q, (a, _, b) => add(a, b, 0.5)); signs(q, (a, _, b) => add(a, b, 1)); fences(q, (a, _, b, __, half) => add(a, b, half)); } return out;
 }
 const room = (x: number, z: number, radius: number) => [frame.x || frame.z ? [] : FIXED, loose].every(l => l.every(([a, b, r]) => Math.hypot(a - x, b - z) > r + radius));
+/** Does water stand here, or nearly? */
+const damp = (x: number, z: number) => groundAt(x, z) < waterLevel(x + frame.x, z + frame.z) + 0.5;
 /** How steep the ground is here, in studs of rise for each stud along. */
 const steep = (x: number, z: number) => Math.hypot(groundAt(x + 2, z) - groundAt(x - 2, z), groundAt(x, z + 2) - groundAt(x, z - 2)) / 4;
+/** Partly on the deck of the bench and partly on the grass beside it, which is lower. The ramp is no such edge. */
+const astride = (x: number, z: number, r: number) => { if (frame.x || frame.z || benchGap(x, z) > r) return false; const h = Array.from({ length: 12 }, (_, i) => floorAt(x + Math.cos(i * 0.524) * r, z + Math.sin(i * 0.524) * r)); return Math.max(...h) >= 0 && Math.min(...h) < -0.5; };
 /** Is there a clear run this way, without trees, posts, steep banks or water? */
 function open(x: number, z: number, yaw: number, radius: number) {
   for (let d = 0; d <= 27; d += 3) {
     const u = x + Math.cos(yaw) * d, w = z - Math.sin(yaw) * d;
-    if (!room(u, w, radius + (d ? 0.8 : 0)) || (out ? groundAt(u, w) < SEA + 0.5 : Math.hypot(u, w) > 125) || steep(u, w) > lean || !frame.x && !frame.z && Math.hypot(u - POND.x, w - POND.z) < POND.r) return false;
+    if (!out && d && benchGap(u, w) === 0 && floorAt(u, w) - floorAt(u - Math.cos(yaw) * 3, w + Math.sin(yaw) * 3) > 0.4) return false; // up against the side of the bench
+    if (!room(u, w, radius + (d ? 0.8 : 0)) || (out ? damp(u, w) : Math.hypot(u, w) > 125) || steep(u, w) > lean || !frame.x && !frame.z && Math.hypot(u - POND.x, w - POND.z) < POND.r) return false;
   }
   return true;
 }
@@ -47,13 +55,14 @@ function roadside(at: V3, yaw: number) {
 export function setDown(at: V3, yaw: number, radius: number, again = false, sim: Sim | null = null): { x: number; z: number; yaw: number } {
   loose = !sim ? [] : sim.props.flatMap(({ def, body }, i): [number, number, number][] => { if (!body || sim.grip.holding(i)) return []; const t = body.translation(); return [[t.x, t.z, Math.max(def.size[0], def.size[2] ?? 0)]]; });
   out = frame.x !== 0 || frame.z !== 0 || Math.max(Math.abs(at[0]), Math.abs(at[2])) > SIZE / 2 - 30; lean = 0.24; if (out) loose.push(...wild(at[0], at[2]));
+  const bog = (x: number, z: number) => out && softAt(x + frame.x, z + frame.z) > 0.25, far = bog(at[0], at[2]) ? 54 : 24; // out of the mud, however wide it is
   const half = Math.min(radius, 6.5), spot = (x: number, z: number, from: number) => {
-    if (!room(x, z, radius) || !out && Math.hypot(x, z) > 122 || out && groundAt(x, z) < SEA + 0.5) return null;
+    if (!room(x, z, radius) || !out && Math.hypot(x, z) > 122 || out && damp(x, z) || bog(x, z) || astride(x, z, half)) return null; if (out && onRidge(x + frame.x, z + frame.z) && (groundAt(x, z) > at[1] + 0.5 || onTop(x + frame.x, z + frame.z) >= 0)) return null; // no lift up the rocks
     if (out) { sample(x + frame.x, z + frame.z, 2.5, false); if (here.span < DECK_HALF + radius) return null; } // not under a bridge, nor against its end
     for (let k = 0; k <= 8; k++) for (const s of k % 8 ? [1, -1] : [1]) { const y = from + (s * k * Math.PI) / 8; if (open(x, z, y, half)) return { x, z, yaw: y }; }
     return null;
   };
-  if (!again) for (lean = 0.24; lean < (out ? 0.7 : 0.25); lean *= 1.6) for (let d = 0; d <= 24; d += 1.5) for (let i = 0; i < (d ? 16 : 1); i++) { const a = (i / 16) * Math.PI * 2, r = spot(at[0] + Math.cos(a) * d, at[2] + Math.sin(a) * d, yaw); if (r) return r; }
+  if (!again) for (lean = 0.24; lean < (out ? 0.7 : 0.25); lean *= 1.6) for (let d = 0; d <= far; d += 1.5) for (let i = 0; i < (d ? 16 : 1); i++) { const a = (i / 16) * Math.PI * 2, r = spot(at[0] + Math.cos(a) * d, at[2] + Math.sin(a) * d, yaw); if (r) return r; }
   if (out) { const r = roadside(at, yaw); if (r) return r; }
   lean = 0.24; const lane = CIRCUIT.map(([x, z], i) => ({ x, z, i, d: Math.hypot(x - at[0], z - at[2]) })).sort((p, q) => p.d - q.d);
   for (const p of lane) { const [u, w] = CIRCUIT[(p.i + 3) % CIRCUIT.length], r = spot(p.x, p.z, Math.atan2(p.z - w, u - p.x)); if (r) return r; }
@@ -81,11 +90,14 @@ export function whyStill(m: Machine, sim: Sim): string {
   if (sim.flaps.length && drive.some(e => turns(sim.drive!, e.node))) return 'It needs a clear run to take off. ⌫ puts it back on the bench';
   if (!drive.some(e => turns(sim.drive!, e.node))) return 'The engine is not joined to any wheel or propeller yet';
   if (noseUp(sim)) return 'Its front wheels are in the air, so it cannot steer. Put Ballast on the nose';
+  const soft = mudSays(sim, feetOf(sim), 1, 0); if (soft?.bad) return soft.text;
   return 'Perhaps it is stuck, or needs a smaller gear driving a bigger one. ⌫ turns it towards open ground';
 }
 /** What an engine on R / F, T / G or Y / H moves, for the hints while driving. */
 export function whatItMoves(sim: Sim, node: number): string {
   const m = sim.m!, e = driving(m, sim.drive!, node).effect(node), on = (n: number) => Math.abs(e[n] ?? 0) > 1e-6, j = m.joints.find(q => q.node >= 0 && on(q.node) && (q.kind === 'turn' || q.kind === 'slide'));
   if (m.parts.some(p => defOf(p).prop && on(m.shaft(p.uid, 0)))) return 'propeller';
+  if (sim.works.lines.some(l => l.node >= 0 && on(l.node))) return 'winch';
+  const k = m.racks.find(r => on(r.node)); if (k && !j) { if (!k.dir[1]) return 'slide out, in'; return (sim.engines.find(q => q.node === node)?.sign ?? 1) * e[k.node] * k.c * (k.b === m.main ? -1 : 1) > 0 ? 'raise, lower' : 'lower, raise'; }
   return !j ? 'motor' : j.kind === 'slide' ? 'push, pull' : Math.abs(j.dir[1]) === 1 ? ((sim.engines.find(q => q.node === node)?.sign ?? 1) * (e[j.node] ?? 0) * j.dir[1] > 0 ? 'swing left, right' : 'swing right, left') : 'raise, lower';
 }

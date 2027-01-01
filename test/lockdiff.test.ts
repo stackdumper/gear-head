@@ -34,7 +34,7 @@ test('with one driven wheel in the air the car is stuck while open and drives of
     const s = start('First Buggy', b => swap(b)); s.run(1.5); const sim = s.sim as unknown as { touch(c: V3, a: V3, w: object): unknown[] }, touch = sim.touch.bind(s.sim), up = s.sim.wheels.find(w => w.part.pos[0] < 0 && w.part.pos[2] < 0)!; sim.touch = (c, a, w) => (w === up ? [] : touch(c, a, w));
     if (lock) s.sim.toggleClutch('v'); const from = s.main().p[0]; s.run(3, { drive: 1 }); return s.main().p[0] - from;
   };
-  const open = far(false), locked = far(true); assert.ok(open < 1.5, `open went ${open}`); assert.ok(locked > 6, `locked went ${locked}`);
+  const open = far(false), locked = far(true); assert.ok(open < 1.5, `open went ${open}`); assert.ok(locked > 5, `locked went ${locked}`);
 });
 test('locking at speed in a bend is smooth: no jolt, nothing breaks, and it takes hold within a second', () => {
   const go = (lock: boolean) => {

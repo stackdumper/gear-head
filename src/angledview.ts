@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 type Geo = THREE.BufferGeometry;
 type P3 = [number, number, number];
-export const BEVEL_COLOR: Record<number, string> = { 16: '#8fa6cc', 32: '#b79ac6' };
+export const BEVEL_COLOR: Record<number, string> = { 16: '#8fa6cc', 32: '#b79ac6', 48: '#c9a37c' };
 export const WORM_COLOR = '#c3cacd';
 
 const flat = (g: Geo) => (g.index ? g.toNonIndexed() : g);
@@ -34,7 +34,7 @@ export function bevelGeo(teeth: number): Geo {
   // Each slope is its own cone, so the ridge between them stays crisp.
   const cone = (pts: [number, number][]) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 48).rotateZ(-Math.PI / 2), low = r - w - root, inner = low - 0.1;
   const rim = [cone([[low, -w], [r - root, 0]]), cone([[r - root, 0], [low, w]]), cone([[low, w], [inner, w]]), cone([[inner, -w], [low, -w]]), cone([[inner, w], [inner, -w]])];
-  const holes = r > 1.2 ? Array.from({ length: 6 }, (_, i): [number, number, number] => [Math.cos(i * Math.PI / 3) * 0.92, Math.sin(i * Math.PI / 3) * 0.92, 0.3]) : [];
+  const holes = r > 2.5 ? Array.from({ length: 8 }, (_, i): [number, number, number] => [Math.cos(i * Math.PI / 4) * 1.6, Math.sin(i * Math.PI / 4) * 1.6, 0.45]) : r > 1.2 ? Array.from({ length: 6 }, (_, i): [number, number, number] => [Math.cos(i * Math.PI / 3) * 0.92, Math.sin(i * Math.PI / 3) * 0.92, 0.3]) : [];
   return mergeGeometries([soup(pts), ...rim, ring(low - 0.03, 0.3, holes), ring(0.34, 0.6), collar(0.29), collar(-0.29)].map(flat))!;
 }
 

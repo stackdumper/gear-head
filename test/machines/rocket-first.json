@@ -1,0 +1,1 @@
+{"v":1,"name":"First Rocket","parts":[["nozzle",0,0,0,8,1,0,"a","auto",0],["tank",0,1,0,8,6,4,"drive","auto",1,1],["chute",0,7,0,8,1,0,"v","auto",0],["nosecone",0,8,0,8,2,0,"drive","auto",1,1],["fin",1,1,0,2,1,0,"drive","auto"],["fin",0,1,1,16,1,0,"drive","auto"],["fin",-1,1,0,2,1,0,"drive","auto"],["fin",0,1,-1,16,1,0,"drive","auto"]]}

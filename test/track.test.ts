@@ -8,6 +8,8 @@ import { EXAMPLES, face } from '../src/examples.ts';
 import { frame } from '../src/world.ts';
 import type { Input } from '../src/sim.ts';
 import { H, Sim, idle } from '../src/sim.ts';
+import { qinv, qmul, qrot } from '../src/math.ts';
+import { SHOCK_PUSH, shockSag } from '../src/shock.ts';
 import { Strain } from '../src/strain.ts';
 import { TOUGH } from '../src/toughness.ts';
 import { courseOf, lay, proposeTrack, retie, tiedTo, trackMass, widthBlocked } from '../src/track.ts';
@@ -93,6 +95,32 @@ test('wheels on arms move under the track, and it stays on over bumps', () => {
   const s = start(arms(), sim => { block(sim, -200, 400, 300); for (let i = 0; i < 6; i++) sim.world.createCollider(RAPIER.ColliderDesc.cuboid(0.7, 0.5, 30).setTranslation(10 + i * 7, 300.1, 0).setCollisionGroups(FLOOR)); }); assert.deepEqual(s.m.notes, []); assert.ok(s.sim.treads.list.every(t => t.bends));
   s.run(2); s.sim.loads = []; const strain = new Strain(s.sim, s.b.parts); let far = 0, broke = null as unknown; s.run(8, { drive: 1 }, () => { broke ??= strain.after(); for (const t of s.sim.treads.list) far = Math.max(far, Math.abs(t.stretch)); }); assert.equal(broke, null); assert.ok(far > 0.004 && far < 0.05, `${far}`); assert.ok(s.main().p[0] > 14, `${s.main().p}`);
 });
+/** Road wheels on short beams that each hang on one link and one shock absorber, which lean inwards: free to turn over. */
+const loose = (wheel: 'wheelS' | 'wheelM') => make(spec('beam', [-8, 3, 0], x, { n: 15 }), ...[-7, -1, 6].flatMap(X => pair(spec('beam', [X, 3, 1], z, { n: 1 }))), ...pair(spec('beam', [-8, 3, 2], x, { n: 15 })), spec('seat', [2, 4, 0], x),
+  ...[-5, -1, 3].flatMap(X => [...pair(spec('beam', [X, 2, 3], z, { n: 1 })), ...pair(spec('beam', [X - 1, 4, 2], x, { n: 1 })), ...pair(spec('link', [X, 2, 3], x, { to: [2, 1, -1] })), ...pair(spec('shock', [X, 2, 3], x, { to: [-1, 2, -1], tune: 4 })), ...pair(spec(wheel, [X, 2, 4], z))]),
+  spec('beam', [-8, 4, -2], z, { n: 5 }), spec('beam', [-9, 5, -2], z, { n: 5 }), spec('beam', [-9, 4, -2], z, { n: 5 }), ...pair(spec('emotor', [-8, 5, 1], z)), ...pair(spec('axle', [-8, 5, 3], z, { n: 2 })), ...pair(spec('wheelS', [-8, 5, 4], z)), ...pair(spec('axle', [6, 3, 2], z, { n: 3 })), ...pair(spec('wheelS', [6, 3, 4], z)), ...pair(belt([-8, 5, 4], [14, -2, 0])), ...Array.from({ length: 7 }, (_, i) => spec('ballast', [-7 + i, 4, 0], x)));
+/** The same with both in line with the wheel, so that it is balanced, but nothing keeps its beam from going round and round. */
+const balanced = () => make(...pair(spec('beam', [-3, 2, 2], x, { n: 11 })), ...[-3, 7].flatMap(X => [...pair(spec('beam', [X, 1, 2], x, { n: 1 })), ...pair(spec('wheelS', [X, 1, 3], z))]), ...[-1, 5].map(X => spec('beam', [X, 2, -1], z, { n: 3 })), spec('seat', [5, 3, 0], x), ...[1, 2, 3].map(X => spec('ballast', [X, 2, 0], x)), spec('beam', [0, 2, 0], x, { n: 1 }), spec('beam', [4, 2, 0], x, { n: 1 }),
+  ...[-1, 1, 3, 5].flatMap(X => [...pair(spec('beam', [X, 0, 2], x, { n: 1 })), ...pair(spec('wheelS', [X, 0, 3], z)), ...pair(spec('link', [X, 0, 2], x, { to: [2, 2, 0] })), ...pair(spec('shock', [X, 0, 2], x, { to: [-1, 2, 0], tune: 1 }))]), ...pair(belt([-3, 1, 3], [10, 0, 0])));
+/** Radians a second that the pieces with the road wheels turn at most. */
+const whirl = (s: ReturnType<typeof start>) => Math.max(...s.sim.treads.list.flatMap(t => t.on.filter(r => r.body !== t.frame).map(r => { const w = s.sim.bodies[r.body].angvel(); return Math.hypot(w.x, w.y, w.z); })));
+test('left alone, loosely held wheels in a track come to rest instead of whirling for ever', () => {
+  for (const [name, b, wait] of [['balanced', balanced(), 1], ['leaning', loose('wheelM'), 12]] as const) {
+    const s = start(b); assert.ok(s.sim.treads.list.length === 2 && s.sim.treads.list.every(t => t.bends)); s.run(wait); let most = 0; const p = s.main().p; s.run(3, {}, () => { most = Math.max(most, whirl(s)); });
+    assert.ok(most < 1, `${name}: ${most}`); assert.ok(Math.hypot(...s.main().p.map((v, i) => v - p[i])) < 0.02, `${name}: ${s.main().p} from ${p}`);
+  }
+});
+test('a track never gives a loose machine energy, however its wheels flop about', () => {
+  const s = start(loose('wheelM')), e = () => s.sim.bodies.reduce((t, b) => { const v = b.linvel(), w = b.angvel(), q = b.rotation(), f = b.principalInertiaLocalFrame(), I = b.principalInertia(), l = qrot(qinv(qmul([q.x, q.y, q.z, q.w], [f.x, f.y, f.z, f.w])), [w.x, w.y, w.z]); return t + b.mass() * ((v.x ** 2 + v.y ** 2 + v.z ** 2) / 2 + 20 * (b.worldCom().y - 300)) + (I.x * l[0] ** 2 + I.y * l[1] ** 2 + I.z * l[2] ** 2) / 2; }, 0) + s.sim.shocks.reduce((t, k) => { const sag = shockSag(k.length); return t + (SHOCK_PUSH[k.s.part.tune!] / sag) * Math.max(0, k.length + sag - k.value) ** 2 / 2; }, 0);
+  const seen: number[] = []; for (let i = 0; i < 10; i++) { let sum = 0, n = 0; s.run(1, {}, () => { sum += e(); n++; }); seen.push(sum / n); } seen.forEach((v, i) => { if (i) assert.ok(v < seen[i - 1] + seen[0] * 0.002, `${seen.map(x => x.toFixed(0))}`); });
+});
+test('with every wheel on a turntable of its own the machine holds the track, and does not drive off by itself', () => {
+  const s = start(make(spec('beam', [-6, 3, 0], x, { n: 13 }), spec('seat', [0, 4, 0], x), ...pair(spec('beam', [-6, 3, 1], x, { n: 13 })), ...[-4, 0, 4].flatMap(X => [...pair(spec('beam', [X, 2, 1], x, { n: 1 })), ...pair(spec('turn', [X, 2, 2], z)), ...pair(spec('beam', [X, 2, 3], x, { n: 1 })), ...pair(spec('wheelS', [X, 2, 4], z))]), ...pair(belt([-4, 2, 4], [8, 0, 0]))));
+  assert.ok(s.sim.treads.list.every(t => t.frame === s.m.main)); s.run(4); assert.ok(whirl(s) < 0.1 && s.speed() < 0.1 && Math.abs(s.main().p[0]) < 0.1, `${whirl(s)} ${s.speed()} ${s.main().p}`);
+});
+test('pieces that rub on the ground under a loose machine hold it where it is', () => {
+  const s = start(loose('wheelS')); s.run(3); const p = s.main().p; s.run(5); const q = s.main().p; assert.ok(Math.hypot(...q.map((v, i) => v - p[i])) < 0.015, `${q} from ${p}`);
+});
 test('rolling on without a push it only ever loses energy', () => {
   const s = start(tank()); s.run(5, { drive: 1 }); const e = () => s.sim.bodies.reduce((t, b) => { const v = b.linvel(); return t + b.mass() * ((v.x ** 2 + v.y ** 2 + v.z ** 2) / 2 + 20 * b.worldCom().y); }, 0); let last = e(), up = 0; const first = last; s.run(6, {}, () => { const n = e(); up += Math.max(0, n - last); last = n; }); assert.ok(last < first * 0.99999); assert.ok(up < (first - last) * 0.02, `${up}`);
 });
@@ -109,4 +137,9 @@ test('two tracks with twelve wheels each cost less than a millisecond a step', (
 });
 test('the Mud Badger is in the Garage and drives', () => {
   const b = new Build(); b.load(EXAMPLES.find(e => e.name === 'Mud Badger')!.json()); const s = start(b); assert.deepEqual(s.m.notes, []); s.run(3, { drive: 1 }); assert.ok(s.speed() > 15); assert.ok(TREAD.grip > 1);
+});
+test('a track is drawn round its wheels in the right order, whatever order they were placed in', async () => {
+  const { runTracks, fitTrack } = await import('../src/trackview.ts'), b = new Build(); b.load(EXAMPLES.find(e => e.name === 'Mud Badger')!.json()); const m = compile(b.parts), t = m.tracks[0], v = fitTrack(t.part, b.parts)!; let drawn: number[] = [];
+  const real = v.lay.bind(v); v.lay = (rings, travel, speed, seq) => { drawn = (seq ?? v.seq).map(i => rings[i].x); real(rings, travel, speed, seq); };
+  runTracks(m, new Map([[t.part.uid, { track: v } as never]]), m.nodes.map(() => 0), null); const from = drawn.indexOf(-4); assert.deepEqual([...drawn.slice(from), ...drawn.slice(0, from)], [-4, -2, 0, 2, 4, 6, -6]);
 });

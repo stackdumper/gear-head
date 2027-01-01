@@ -1,18 +1,23 @@
 import type { V3 } from './math.ts';
+import { BOUNDS } from './benchsize.ts';
 import { fitted, grown, lets, mirroredBody, shapeOf, sizeOf } from './body.ts';
 import { ROTS, add, apply, axisOf, eq, key, mul, signOf } from './math.ts';
 import type { PartDef } from './parts.ts';
 import { PARTS, called, cellsOf, isShift, mirrorRot, sizesOf, swapsOf } from './parts.ts';
+import { tyresOf } from './wheelparts.ts';
 import { meshesAcross, tangled } from './angled.ts';
 import { chainBlocked, chainEnds, chainOn, hitsChain, isChain } from './chain.ts';
 import { THICK, hitsTrack, isTrack, retracked, rollersOf, trackBlocked, trackEnds } from './track.ts';
 import { hitsShock, isShock, shockBlocked, shockEnds } from './shock.ts';
 import { wantsSteady } from './pace.ts';
+import { isRack, onRack } from './racks.ts';
 import { rebox } from './gearbox.ts';
-import { adrift, freshPin, hitsLink, isDriveshaft, isLink, keepPin, linkBlocked, pinned } from './link.ts';
+import { inside, isHollow } from './inbox.ts';
+import { isNozzle } from './rocketparts.ts';
+import { adrift, freshPin, hitsLink, isDriveshaft, isLink, isRope, keepPin, linkBlocked, pinned } from './link.ts';
 
 /** `steer` is for servos; `v`, `x` and `z` are single keys, for clutches, locks and freewheels. */
-export type Channel = 'drive' | 'a' | 'b' | 'c' | 'on' | 'steer' | 'v' | 'x' | 'z';
+export type Channel = 'fire' | 'drive' | 'a' | 'b' | 'c' | 'on' | 'steer' | 'v' | 'x' | 'z';
 export type Spin = 'auto' | 'cw' | 'ccw';
 
 export interface Part {
@@ -24,18 +29,25 @@ export interface Part {
   to?: V3;
   /** which step of the part's `tune` setting is chosen */
   tune?: number;
+  /** nozzles only: when it lights, a step of `LIGHTS_UP` in selflight.ts; nothing for on its key */
+  auto?: number;
   /** links only: which way the pins point, when that does not follow from where it is (see link.ts) */
   pin?: number;
 }
 export type PartSpec = Omit<Part, 'uid'>;
 
-export const BOUNDS = { x: 14, z: 11, y: 24 };
+export { BOUNDS };
+/** Saved machines may lie this far out, from when nothing stopped them. */
+const FAR = Math.max(40, BOUNDS.x + 10, BOUNDS.z + 10);
 
 export const defOf = (p: { id: string }): PartDef => PARTS[p.id];
 /** Which way a propeller pushes when it turns forwards about its axle. */
 export const bladesOf = (p: { tune?: number }) => ((p.tune ?? 0) & 1 ? -1 : 1);
 export const dirOf = (p: PartSpec): V3 => ROTS[p.rot][0];
 export const cells = (p: PartSpec): V3[] => p.to ? [p.pos, add(p.pos, p.to)] : cellsOf(defOf(p), p.n, p.high, p.wide).map(c => add(p.pos, apply(ROTS[p.rot], c)));
+/** Where the middle of a part is that turns on an axle: a broad wheel reaches outwards from its first stud. And how far that middle is from the middle of its outermost stud. */
+export const midOf = (p: PartSpec): V3 => { const k = halfStuds(p), d = dirOf(p); return k ? [p.pos[0] + d[0] * k, p.pos[1] + d[1] * k, p.pos[2] + d[2] * k] : p.pos; };
+export const halfStuds = (p: { id: string }): number => (defOf(p).wheel ? (defOf(p).cells.length - 1) / 2 : 0);
 export const discRadius = (d: PartDef) => d.gear?.r ?? d.sprocket?.r ?? d.wheel?.r ?? d.prop?.r ?? 0;
 
 export function spec(id: string, pos: V3, rot = 0, extra: Partial<PartSpec> = {}): PartSpec {
@@ -95,7 +107,7 @@ export class Build {
       if (Math.abs(c[0]) > BOUNDS.x || Math.abs(c[2]) > BOUNDS.z || c[1] > BOUNDS.y) return 'Outside the workbench';
       if (Math.max(this.top, c[1]) - Math.min(this.low, c[1]) > BOUNDS.y) return 'No room: that would reach over the top of the workbench';
     }
-    if (isLink(p) || isDriveshaft(p)) return linkBlocked(this.parts, p);
+    if (isLink(p) || isDriveshaft(p) || isRope(p)) return linkBlocked(this.parts, p);
     if (isTrack(p)) return trackBlocked(this.parts, p);
     if (def.layer === 'link') return isShock(p) ? shockBlocked(this.parts, p) : chainBlocked(this.parts, p);
     const chained = hitsChain(this.parts, p) ?? hitsShock(this.parts, p) ?? hitsLink(this.parts, p) ?? hitsTrack(this.parts, p); if (chained) return chained;
@@ -105,7 +117,7 @@ export class Build {
         if (this.solid.has(k)) return 'Something is already there';
         const a = this.axle.get(k);
         if (a && defOf(a).bends) return 'A universal joint needs that spot free to bend in';
-        if (a && !bearing(p, a)) return def.id === 'beam' ? 'An axle needs to cross the beam, not run along it' : 'An axle is in the way';
+        if (a && isHollow(p)) { const why = inside(p, a); if (why) return why; } else if (a && !bearing(p, a)) return def.id === 'beam' ? 'An axle needs to cross the beam, not run along it' : 'An axle is in the way';
         for (const s of this.spinning()) if (discHitsCell(s, c)) return `The ${called(s.id)} needs room to turn`;
       }
       return null;
@@ -116,23 +128,28 @@ export class Build {
         if (this.axle.has(k)) return 'There is already an axle there';
         const s = this.solid.get(k);
         if (s && def.bends) return 'It has to bend, so it cannot go inside another part. Put it just beside';
-        if (s && !bearing(s, p)) return s.id === 'beam' ? 'Axles go across beams, not along them' : `The ${called(s.id)} is in the way`;
+        if (s && isHollow(s)) { const why = inside(s, p); if (why) return why; } else if (s && !bearing(s, p)) return s.id === 'beam' ? 'Axles go across beams, not along them' : `The ${called(s.id)} is in the way`;
         for (const g of this.spinning()) if (discHitsAxle(g, c, ax) || (def.bends && key(g.pos) === k)) return `The ${called(g.id)} is in the way`;
       }
       return null;
     }
-    const c = cs[0];
-    if (this.spin.has(key(c))) return 'Something is already on that spot';
+    if (cs.some(c => this.spin.has(key(c)))) return 'Something is already on that spot';
     for (const k of this.solid.keys()) if (discHitsCell(p, parse(k))) return `Not enough room for the ${called(def.id)} to turn`;
-    if (defOf(this.axle.get(key(c)) ?? p).bends) return 'Nothing can sit on a universal joint. Use the axle next to it';
+    if (cs.some(c => defOf(this.axle.get(key(c)) ?? p).bends)) return 'Nothing can sit on a universal joint. Use the axle next to it';
     for (const [k, a] of this.axle) if (discHitsAxle(p, parse(k), axisOf(dirOf(a)))) return 'An axle is in the way';
-    for (const s of this.spinning()) { const why = tangled(p, s); if (why) return why; }
+    for (const s of this.parts) if (defOf(s).layer === 'spin' || defOf(s).gear?.ring) { const why = tangled(p, s); if (why) return why; }
     for (const s of this.spinning()) if (discsHit(p, s) && !meshesAcross(p, s)) {
       return `Too close to the ${called(s.id)}. Give them more room`;
     }
     return null;
   }
 
+  /** Which way a broad wheel on this spot should reach: away from whatever holds its axle, unless there is only room the other way. */
+  outward(p: PartSpec): number {
+    const d = dirOf(p), a = axisOf(d), back = ROTS.findIndex(r => eq(r[0], mul(d, -1)) && eq(r[1], ROTS[p.rot][1])), far = (s: number) => { for (let i = 1; i < 16; i++) { const c: V3 = [...p.pos]; c[a] += i * s * signOf(d); if (this.solid.has(key(c))) return i; } return 16; };
+    const own = far(-1), other = far(1), flip = other < own || other === own && p.pos[a] * signOf(d) < (a === this.mid.axis ? this.mid.at : 0) * signOf(d), first = flip ? back : p.rot, second = flip ? p.rot : back;
+    return this.blocked({ ...p, rot: first }) && !this.blocked({ ...p, rot: second }) ? second : first;
+  }
   spinning() { return this.parts.filter(p => defOf(p).layer === 'spin'); }
 
   private now(): Moment { return { s: this.serialize(), era: this.era, raised: this.raised }; }
@@ -191,7 +208,7 @@ export class Build {
     if (!this.parts.length) this.mid = { axis: 2, at: 0 };
     this.index();
   }
-  edit(uid: number | number[], change: Partial<Pick<Part, 'color' | 'channel' | 'spin' | 'tune'>>) {
+  edit(uid: number | number[], change: Partial<Pick<Part, 'color' | 'channel' | 'spin' | 'tune' | 'auto'>>) {
     const list = this.parts.filter(q => [uid].flat().includes(q.uid));
     if (!list.length) return;
     this.remember(); const first = [uid].flat()[0];
@@ -218,8 +235,9 @@ export class Build {
   }
   /** Swap gears for another size where they stand, keeping their chains. Returns why not, or null when it is done. */
   regear(uids: number[], id: string): string | null {
-    const old = this.parts.filter(p => uids.includes(p.uid)), next = old.map(p => ({ ...p, id }));
-    if (!old.length || !old.every(p => sizesOf(p.id).includes(id))) return 'That part has only one size';
+    const old = this.parts.filter(p => uids.includes(p.uid)), next = old.map((p): Part => ({ ...p, id }));
+    if (!old.length || !old.every(p => sizesOf(p.id).includes(id) || tyresOf(p.id).includes(id))) return 'That part has only one size';
+    if (halfStuds({ id })) for (const p of next) { const was = this.parts.find(q => q.uid === p.uid)!; if (!halfStuds(was)) p.rot = this.without(uids, () => this.outward(p)); } // a broad wheel grows away from what holds it
     const chains = this.parts.filter(c => old.some(p => chainOn([c], p)) || isTrack(c) && trackEnds(c, this.parts)?.some(p => old.includes(p)));
     const why = this.without([...uids, ...chains.map(c => c.uid)], () => this.trial([...next, ...chains])); if (why) return why;
     this.remember(); this.parts = this.parts.map(p => next.find(q => q.uid === p.uid) ?? p); this.index(); return null;
@@ -252,7 +270,7 @@ export class Build {
   private go(to?: Moment) { if (!to) return; const { name } = this; this.load(to.s, true); if (to.era === this.era) this.name = name; this.era = to.era; this.raised = to.raised; }
 
   serialize(): string {
-    return JSON.stringify({ v: 1, name: this.name, parts: this.parts.map(p => [p.id, ...p.pos, p.rot, p.n, p.color, p.channel, p.spin, ...(p.to ?? []), ...(p.tune === undefined ? [] : [p.tune]), ...(p.pin ? [p.pin] : []), ...(shapeOf(p) ? sizeOf(p).slice(1) : [])]), ...(this.mid.axis === 2 && !this.mid.at ? {} : { mid: [this.mid.axis, this.mid.at] }) });
+    return JSON.stringify({ v: 1, name: this.name, parts: this.parts.map(p => [p.id, ...p.pos, p.rot, p.n, p.color, p.channel, p.spin, ...(p.to ?? []), ...(p.tune === undefined ? [] : [p.tune]), ...(p.pin ? [p.pin] : []), ...(p.auto ? [p.auto] : []), ...(shapeOf(p) ? sizeOf(p).slice(1) : [])]), ...(this.mid.axis === 2 && !this.mid.at ? {} : { mid: [this.mid.axis, this.mid.at] }) });
   }
   /** Loads a saved machine. Throws on anything that is not one. */
   load(text: string, keepHistory = false) {
@@ -267,12 +285,13 @@ export class Build {
       const def = Object.hasOwn(PARTS, String(r[0])) ? PARTS[String(r[0])] : null;
       if (!def) throw new Error(`Unknown part “${String(r[0]).slice(0, 20)}”`);
       return {
-        uid: this.next++, id: def.id, pos: [int(r[1], -40, 40), int(r[2], 0, 40), int(r[3], -40, 40)] as V3, rot: int(r[4], 0, 23),
+        uid: this.next++, id: def.id, pos: [int(r[1], -FAR, FAR), int(r[2], 0, BOUNDS.y), int(r[3], -FAR, FAR)] as V3, rot: int(r[4], 0, 23),
         n: int(r[5], 1, 15), color: int(r[6], 0, 7),
         channel: ((def.channels ?? ['drive', 'a', 'b', 'c', 'on']).includes(r[7] as Channel) ? r[7] : def.channels?.[0] ?? 'drive') as Channel,
         spin: (['auto', 'cw', 'ccw'].includes(r[8] as string) ? r[8] : 'auto') as Spin,
-        ...(def.layer === 'link' ? { to: [int(r[9], -40, 40), int(r[10], -40, 40), int(r[11], -40, 40)] as V3 } : {}),
+        ...(def.layer === 'link' ? { to: [int(r[9], -2 * FAR, 2 * FAR), int(r[10], -2 * FAR, 2 * FAR), int(r[11], -2 * FAR, 2 * FAR)] as V3 } : {}),
         ...(def.tune ? { tune: (def.prop || def.engine) && r[9] === undefined ? 0 : int(r[def.layer === 'link' ? 12 : 9], 0, def.tune.names.length - 1) } : {}),
+        ...(isNozzle(def.id) && r[10] ? { auto: int(r[10], 1, 4) } : {}),
         ...(def.shape ? sizes(def.id, r[5], r[def.tune ? 10 : 9], r[def.tune ? 11 : 10]) : {}),
         ...(isLink(def) && r[13] !== undefined ? { pin: int(r[13], -4, 4) || int(null, 0, 0) } : {}),
       };
@@ -282,7 +301,7 @@ export class Build {
     if (parts.some((p, i) => defOf(p).engine && d.parts[i][9] === undefined)) { const steady = wantsSteady(parts); parts.forEach((p, i) => { if (defOf(p).engine && d.parts[i][9] === undefined && steady.has(p.uid)) p.tune = 1; }); }
     if (!keepHistory) { this.past = []; this.future = []; }
     this.name = String(d.name ?? 'Untitled machine').slice(0, 40);
-    const [axis, at] = Array.isArray(d.mid) ? d.mid : [2, 0], good = (axis === 0 || axis === 2) && Number.isInteger(at * 2) && Math.abs(at) <= 40;
+    const [axis, at] = Array.isArray(d.mid) ? d.mid : [2, 0], good = (axis === 0 || axis === 2) && Number.isInteger(at * 2) && Math.abs(at) <= FAR;
     this.mid = good ? { axis, at } : { axis: 2, at: 0 }; this.parts = parts; this.index();
   }
 }
@@ -325,32 +344,34 @@ export function bearing(solid: PartSpec, axle: PartSpec) {
   if (solid.id !== 'beam' && solid.id !== 'panel') return false;
   return (solid.id === 'beam' && solid.n === 1) || axisOf(dirOf(solid)) !== axisOf(dirOf(axle));
 }
+/** Is this stud in none of the planes that the disc turns in? */
+const beside = (disc: PartSpec, a: number, c: V3) => { const k = halfStuds(disc); return k ? Math.abs(c[a] - midOf(disc)[a]) > k + 0.01 : c[a] !== disc.pos[a]; };
 function discHitsCell(disc: PartSpec, c: V3) {
   const a = axisOf(dirOf(disc));
-  if (c[a] !== disc.pos[a]) return false;
+  if (beside(disc, a, c)) return false;
   let d2 = 0;
   for (let i = 0; i < 3; i++) if (i !== a) d2 += Math.max(0, Math.abs(c[i] - disc.pos[i]) - 0.5) ** 2;
   return Math.sqrt(d2) < discRadius(defOf(disc)) - 0.05;
 }
 function discHitsAxle(disc: PartSpec, c: V3, axleAxis: number) {
   const a = axisOf(dirOf(disc));
-  if (c[a] !== disc.pos[a]) return false;
+  if (beside(disc, a, c)) return false;
   const o = [0, 1, 2].filter(i => i !== a);
   const d = Math.hypot(c[o[0]] - disc.pos[o[0]], c[o[1]] - disc.pos[o[1]]);
   if (d === 0) return axleAxis !== a;
   return d < discRadius(defOf(disc)) + (axleAxis === a ? 0.1 : 0.4);
 }
 function discsHit(p: PartSpec, q: PartSpec) {
-  const a = axisOf(dirOf(p)), b = axisOf(dirOf(q)), rp = discRadius(defOf(p)), rq = discRadius(defOf(q));
-  const d = [0, 1, 2].map(i => Math.abs(p.pos[i] - q.pos[i]));
-  if (a === b) return d[a] === 0 && Math.hypot(...d) < rp + rq - 0.05;
-  return [0, 1, 2].every(i => d[i] < (i === a ? 0.45 : rp * 0.8) + (i === b ? 0.45 : rq * 0.8));
+  const a = axisOf(dirOf(p)), b = axisOf(dirOf(q)), rp = discRadius(defOf(p)), rq = discRadius(defOf(q)), kp = halfStuds(p), kq = halfStuds(q), P = midOf(p), Q = midOf(q);
+  const d = [0, 1, 2].map(i => Math.abs(P[i] - Q[i]));
+  if (a === b) return d[a] < kp + kq + 0.99 && Math.hypot(...d.filter((_, i) => i !== a)) < rp + rq - 0.05;
+  return [0, 1, 2].every(i => d[i] < (i === a ? 0.45 + kp : rp * 0.8) + (i === b ? 0.45 + kq : rq * 0.8));
 }
 
-/** Do two gears mesh? For parallel ones tooth counts are true to scale, so distance alone decides. */
+/** Do two gears mesh, or a gear and a rack? For parallel ones tooth counts are true to scale, so distance alone decides. */
 export function meshes(p: PartSpec, q: PartSpec) {
   const g = defOf(p).gear, h = defOf(q).gear;
-  if (!g || !h) return false;
+  if (!g || !h) return (isRack(p) || isRack(q)) && onRack(p, q);
   if (g.kind || h.kind) return meshesAcross(p, q);
   const a = axisOf(dirOf(p));
   if (a !== axisOf(dirOf(q)) || p.pos[a] !== q.pos[a]) return false;

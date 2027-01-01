@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Build, cells, spec } from '../src/build.ts';
+import { BOUNDS, Build, cells, spec } from '../src/build.ts';
 import { EXAMPLES, face } from '../src/examples.ts';
 import { centreLine, lineSays, snapLine } from '../src/mirrorline.ts';
 
@@ -18,7 +18,7 @@ test('an empty bench takes a line too, and forgets it when cleared', () => {
   const c = new Build(); c.line({ axis: 0, at: 3 }); c.clear(); assert.deepEqual(c.mid, { axis: 2, at: 0 });
 });
 test('it snaps to a stud or between two, and stays on the bench', () => {
-  assert.equal(snapLine(2, 1.3), 1.5); assert.equal(snapLine(2, 1.2), 1); assert.equal(snapLine(2, -0.1), 0); assert.ok(!Object.is(snapLine(2, -0.1), -0)); assert.equal(snapLine(2, 99), 11); assert.equal(snapLine(0, -99), -14);
+  assert.equal(snapLine(2, 1.3), 1.5); assert.equal(snapLine(2, 1.2), 1); assert.equal(snapLine(2, -0.1), 0); assert.ok(!Object.is(snapLine(2, -0.1), -0)); assert.equal(snapLine(2, 99), BOUNDS.z); assert.equal(snapLine(0, -99), -BOUNDS.x);
 });
 test('the middle of the machine is where it is the same on both sides', () => {
   const b = new Build(), at = (z: number, n = 3) => spec('beam', [0, 0, z], x, { n }); b.place([at(2), at(5)]); assert.deepEqual(centreLine(b, 2), { axis: 2, at: 3.5 }); assert.match(lineSays(b, { axis: 2, at: 3.5 }), /Between two studs, in the middle of the machine/);

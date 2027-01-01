@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Part, PartSpec } from '../src/build.ts';
-import { Build, cells, defOf, liftNeeded, spec, standing } from '../src/build.ts';
+import { BOUNDS, Build, cells, defOf, liftNeeded, spec, standing } from '../src/build.ts';
 import { Drive, compile } from '../src/drivetrain.ts';
 import { EXAMPLES, face } from '../src/examples.ts';
 import { Carry, about, around, gather, pivotOf } from '../src/group.ts';
@@ -82,7 +82,7 @@ test('a group is copied with its chain and settings, and a chain to the rest str
 });
 test('a move that does not fit changes nothing at all', () => {
   const b = load('First Buggy'), before = b.serialize(), engine = b.parts.find(p => p.id === 'emotor')!;
-  assert.ok(move(b, [engine.uid], 0, [0, -1, 0])); assert.match(move(b, uids(b), 0, [12, 0, 0])!, /edge of the workbench/); assert.match(move(b, uids(b), 0, [0, 23, 0])!, /over the top/); assert.equal(b.serialize(), before);
+  assert.ok(move(b, [engine.uid], 0, [0, -1, 0])); assert.match(move(b, uids(b), 0, [BOUNDS.x - 2, 0, 0])!, /edge of the workbench/); assert.match(move(b, uids(b), 0, [0, BOUNDS.y - 1, 0])!, /over the top/); assert.equal(b.serialize(), before);
 });
 
 test('below the bench there is room: the machine is raised, in the same step', () => {
@@ -91,7 +91,7 @@ test('below the bench there is room: the machine is raised, in the same step', (
   const [p] = b.place([under.part]); assert.equal(p.pos[1], 0); assert.equal(b.parts[0].pos[1], 1); assert.equal(b.raised, 1); assert.deepEqual(uids(b).slice(0, 2), ids); b.undo(); assert.equal(b.serialize(), before); assert.equal(b.raised, 0);
   b.place([at('beam', 4, -3, 0, 'y', { n: 3 })]); assert.equal(b.parts.at(-1)!.pos[1], 0); assert.equal(b.parts[0].pos[1], 3); // hangs from the end
   assert.equal(b.resize([{ uid: b.parts.at(-1)!.uid, end: -1 }], 1), null); assert.equal(b.parts.at(-1)!.n, 4); assert.equal(b.parts[0].pos[1], 4); assert.equal(Math.min(...b.parts.flatMap(q => cells(q).map(c => c[1]))), 0); b.undo(); assert.equal(b.parts[0].pos[1], 3);
-  assert.match(b.blocked(at('beam', -3, -22, 0, 'y', { n: 15 }))!, /over the top/);
+  assert.match(b.blocked(at('beam', -3, 2 - BOUNDS.y, 0, 'y', { n: 15 }))!, /over the top/);
   const block = b.parts.at(-1)!.uid; assert.equal(move(b, [block], 0, [1, -2, 0]), null); assert.equal(b.parts.find(q => q.uid === block)!.pos[1], 0); assert.equal(b.parts[0].pos[1], 5);
 });
 test('an upright axle still ends at the bench when it can', () => {
@@ -143,4 +143,8 @@ test('a car with a T-box drives forwards on Auto, both wheels the same way round
 test('carrying 300 parts takes little time for each move of the mouse', () => {
   const b = new Build(), list: PartSpec[] = []; for (let x = -12; x <= 12; x += 2) for (let y = 0; y < 12; y++) for (const z of [-2, 1]) list.push(at(y % 3 ? 'beam' : 'emotor', x, y, z, 'x', y % 3 ? { n: 1 } : {})); b.rework(new Map(), list); assert.ok(b.parts.length >= 300);
   const c = new Carry(b, gather(b, uids(b, p => p.pos[2] > 0), false), 0), t0 = performance.now(); for (let i = 0; i < 40; i++) c.try([0, i % 5, 1 + (i % 4)]); const each = (performance.now() - t0) / 40; assert.ok(each < 25, `${each} ms`);
+});
+test('a tall rocket fits on the bench, and is the same after saving and loading', () => {
+  const b = new Build(); b.place([at('beam', 0, 0, 0, 'y', { n: 15 })]); for (let y = 15; y + 15 <= BOUNDS.y; y += 15) { const p = at('beam', 0, y, 0, 'y', { n: 15 }); assert.equal(b.blocked(p), null, String(y)); b.place([p]); }
+  assert.ok(b.parts.at(-1)!.pos[1] >= 60); const c = new Build(); c.load(b.serialize()); assert.equal(c.serialize(), b.serialize()); assert.match(b.blocked(at('beam', 0, BOUNDS.y + 1, 0, 'x'))!, /Outside/);
 });

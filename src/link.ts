@@ -1,11 +1,11 @@
 import type { V3 } from './math.ts';
 import { add, apply, axisOf, cross, dot, eq, key, len, mul, sub, ROTS } from './math.ts';
 import type { Build, Mid, Part, PartSpec } from './build.ts';
-import { cells, defOf, dirOf, discRadius, spec } from './build.ts';
+import { cells, defOf, dirOf, discRadius, halfStuds, midOf, spec } from './build.ts';
 import { chainEnds, isChain, nearest, strands, toBox, toStrand } from './chain.ts';
 import type { Joint } from './drivetrain.ts';
 import { compile } from './drivetrain.ts';
-import { called } from './parts.ts';
+import { called, shaftAt } from './parts.ts';
 import type { Hit, Ray } from './placement.ts';
 import type { ShockProposal } from './shock.ts';
 import { SHOCK_MAX, SHOCK_MIN, proposeShock, studAt } from './shock.ts';
@@ -16,14 +16,19 @@ import { SHOCK_MAX, SHOCK_MIN, proposeShock, studAt } from './shock.ts';
  * line up: it bends at both ends and slides in and out, and holds nothing.
  */
 export const isLink = (p: { id: string }) => p.id === 'link';
+/** A link whose ends are bolted on and never turn: it makes one rigid piece of what it joins; see drivetrain.ts. */
+export const FIXED = 2, isFixed = (p: { id: string; tune?: number }) => isLink(p) && p.tune === FIXED;
 export const isDriveshaft = (p: { id: string }) => p.id === 'driveshaft';
+/** Tied to solid parts like a link, but it only pulls; see works.ts. */
+export const isRope = (p: { id: string }) => p.id === 'rope';
+export const ROPE_MAX = 30;
 export const LINK_MIN = 1.4, LINK_MAX = 12, SHAFT_MIN = 2, SHAFT_MAX = 10;
 const THICK = 0.13, ASIDE = 0.6, BEND = 0.5;
 
 // ---- a link's pins ----------------------------------------------------------------------------------
-/** The grid axis the pins lie along, or null when the bar slants all three ways and has to swivel. */
+/** The grid axis the pins lie along, or null when the bar slants all three ways and has to swivel. A fixed link lies where one with pins would. */
 export function pinAxis(p: PartSpec): 0 | 1 | 2 | null {
-  if (!p.to || p.tune) return null;
+  if (!p.to || p.tune && !isFixed(p)) return null;
   const [a] = pinOrder(p); return p.to[a] === 0 ? a : null;
 }
 /**
@@ -70,14 +75,14 @@ export function shaftEnd<T extends PartSpec>(parts: T[], c: V3, to: V3 | null): 
   let best: ShaftEnd<T> | null = null, most = -Infinity;
   for (const p of parts) {
     const def = defOf(p), R = ROTS[p.rot]; if (def.layer !== 'axle' && def.layer !== 'solid' || def.bends) continue;
-    const on = def.id === 'axle' ? [{ at: 0, d: -1 }, { at: p.n - 1, d: 1 }].filter(e => eq(add(p.pos, mul(dirOf(p), e.at)), c)).map(e => ({ i: 0, ports: [mul(dirOf(p), e.d)] })) : def.shafts.flatMap((s, i) => (eq(add(p.pos, apply(R, s.cell)), c) ? [{ i: def.engine ? 0 : i, ports: s.ports.map(v => apply(R, v)) }] : []));
+    const on = def.id === 'axle' ? [{ at: 0, d: -1 }, { at: p.n - 1, d: 1 }].filter(e => eq(add(p.pos, mul(dirOf(p), e.at)), c)).map(e => ({ i: 0, ports: [mul(dirOf(p), e.d)] })) : def.shafts.flatMap((s, i) => (eq(add(p.pos, apply(R, s.cell)), c) ? [{ i: shaftAt(def, i), ports: s.ports.map(v => apply(R, v)) }] : []));
     for (const s of on) for (const d of s.ports) { const k = to ? dot(d, to) : 0; if (k > most) { most = k; best = { part: p, i: s.i, axis: axisOf(d) }; } }
   }
   return best && (!to || most > 0) ? best : null;
 }
 /** What holds each end, or null if it cannot stay on as given. */
 export function linkEnds<T extends PartSpec>(p: PartSpec, parts: T[]): [T, T] | null {
-  if (!p.to || len(p.to) < LINK_MIN || len(p.to) > LINK_MAX) return null;
+  if (!p.to || len(p.to) < LINK_MIN || len(p.to) > (isRope(p) ? ROPE_MAX : LINK_MAX)) return null;
   const a = solidAt(parts, p.pos), b = solidAt(parts, add(p.pos, p.to)); return a && b && a !== b ? [a, b] : null;
 }
 export function driveEnds<T extends PartSpec>(p: PartSpec, parts: T[]): [ShaftEnd<T>, ShaftEnd<T>] | null {
@@ -85,29 +90,29 @@ export function driveEnds<T extends PartSpec>(p: PartSpec, parts: T[]): [ShaftEn
   const a = shaftEnd(parts, p.pos, p.to), b = shaftEnd(parts, add(p.pos, p.to), mul(p.to, -1)); return a && b && a.part !== b.part && a.axis === b.axis ? [a, b] : null;
 }
 /** A link or drive shaft that has lost what it held on to. */
-export const adrift = (p: PartSpec, parts: PartSpec[]) => isLink(p) ? !linkEnds(p, parts) : isDriveshaft(p) && !driveEnds(p, parts);
+export const adrift = (p: PartSpec, parts: PartSpec[]) => isLink(p) || isRope(p) ? !linkEnds(p, parts) : isDriveshaft(p) && !driveEnds(p, parts);
 
 function touches(l: Line, p: PartSpec, gap: number, held: V3[]): boolean {
   const def = defOf(p), a = axisOf(dirOf(p)); if (def.layer === 'link') return false;
   if (def.layer === 'spin') {
-    const r = discRadius(def), w = def.wheel ? 0.42 : 0.25;
-    return nearest(l, x => { const o = sub(x, p.pos), h = Math.max(0, Math.abs(o[a]) - w); o[a] = 0; return Math.hypot(h, Math.max(0, len(o) - r)); }) < gap;
+    const r = discRadius(def), w = def.wheel ? 0.42 + halfStuds(p) : 0.25, mid = midOf(p);
+    return nearest(l, x => { const o = sub(x, mid), h = Math.max(0, Math.abs(o[a]) - w); o[a] = 0; return Math.hypot(h, Math.max(0, len(o) - r)); }) < gap;
   }
   const e: V3 = def.layer === 'axle' ? [0.18, 0.18, 0.18] : [0.42, 0.42, 0.42]; if (def.layer === 'axle') e[a] = 0.5;
   return cells(p).some(c => !held.some(h => len(sub(h, c)) < 1.1) && nearest(l, x => toBox(x, c, e)) < gap);
 }
-const spans = (parts: PartSpec[]) => parts.filter(p => (isLink(p) || isDriveshaft(p)) && p.to);
+const spans = (parts: PartSpec[]) => parts.filter(p => (isLink(p) || isDriveshaft(p) || isRope(p)) && p.to);
 const apartOf = (a: Line, b: Line) => nearest(a, x => toStrand(x, b));
 
 /** Why a link or drive shaft cannot go here, in plain words. */
 export function linkBlocked(parts: Part[], s: PartSpec): string | null {
   const far = s.to ? add(s.pos, s.to) : s.pos, d = s.to ? len(s.to) : 0;
-  if (isLink(s)) {
+  if (isLink(s) || isRope(s)) {
     const a = solidAt(parts, s.pos), b = solidAt(parts, far);
-    if (!a || !b) return 'A link needs a beam or box to pin to at each end';
+    if (!a || !b) return isRope(s) ? 'A rope needs a solid part to tie to at each end' : 'A link needs a beam or box to pin to at each end';
     if (a === b) return `Both ends are on the same ${defOf(a).name.toLowerCase()}. Pick another part`;
     if (d < LINK_MIN) return 'These two already touch, so they hold each other';
-    if (d > LINK_MAX) return `Too far apart. A link reaches ${LINK_MAX} studs`;
+    if (d > (isRope(s) ? ROPE_MAX : LINK_MAX)) return isRope(s) ? `Too far apart. A rope reaches ${ROPE_MAX} studs` : `Too far apart. A link reaches ${LINK_MAX} studs`;
   } else {
     const a = shaftEnd(parts, s.pos, s.to ?? null), b = shaftEnd(parts, far, s.to ? mul(s.to, -1) : null);
     if (!a || !b) return 'A drive shaft needs the end of an axle or an engine’s shaft at each end, facing each other';
@@ -122,6 +127,7 @@ export function linkBlocked(parts: Part[], s: PartSpec): string | null {
   for (const p of parts) {
     if (isChain(p)) { const e = chainEnds(p, parts); if (e && strands(e).some(t => nearest(l, x => toStrand(x, t)) < 0.3)) return 'A chain is in the way'; }
     else if (isDriveshaft(p) && p.to) { if (apartOf(l, spanLine(p, parts)) < 0.25) return 'The drive shaft is in the way'; }
+    else if (isRope(s) && isRope(p)) continue; // several may meet on one hook
     else if (isDriveshaft(s) && isLink(p) && p.to) { if (apartOf(l, spanLine(p, parts)) < 0.25) return 'The link is in the way'; }
     else if (touches(l, p, THICK, [s.pos, far])) return `The ${called(p.id)} is in the way`;
   }
@@ -141,6 +147,8 @@ export function pickLink(s: PartSpec, ray: Ray, parts: PartSpec[]): number | nul
   return t > 0 && len(sub(at, add(ray.o, mul(ray.d, t)))) < 0.28 ? t - 0.2 / Math.sqrt(R) : null;
 }
 
+/** How advice begins about a joint or spring that a fixed link holds still. */
+export const FROZEN = 'A fixed link';
 // ---- how the ends hold ----------------------------------------------------------------------------------
 export interface LinkHold { part: Part; a: number; b: number; /** pins hold the piece upright along this axis; null: the bar only keeps the distance */ pin: V3 | null }
 /** Rows of a small linear model of how pieces can move, kept independent of each other. */
@@ -204,25 +212,27 @@ export function endAt(build: Build, id: string, hit: Hit | null): V3 | null {
 }
 let last: { key: string; build: Build; out: ShockProposal } | null = null;
 /** What the link or drive shaft tool would do here. With no `from`, that is choosing the first end. */
-export function proposeLink(build: Build, id: string, from: V3 | null, hit: Hit | null): ShockProposal {
-  const k = JSON.stringify([build.version, id, from, hit?.part?.uid, hit?.cell]);
-  if (last?.build !== build || last.key !== k) last = { key: k, build, out: work(build, id, from, hit) };
+export function proposeLink(build: Build, id: string, from: V3 | null, hit: Hit | null, ends = 0): ShockProposal {
+  const k = JSON.stringify([build.version, id, from, hit?.part?.uid, hit?.cell, ends]);
+  if (last?.build !== build || last.key !== k) last = { key: k, build, out: work(build, id, from, hit, ends) };
   return last.out;
 }
-function work(build: Build, id: string, from: V3 | null, hit: Hit | null): ShockProposal {
-  const bar = id === 'link', HINT = bar ? 'Links are pinned to beams and boxes' : 'Drive shafts join two axles, or an engine to an axle', stud = endAt(build, id, hit), next = bar ? 'Now click the hole for the other end' : 'Now click the shaft at the other end';
-  if (!from) return { part: null, why: hit?.part && !stud ? HINT : null, say: stud ? (bar ? 'Click to pin it here' : 'Click to join this shaft') : HINT };
+function work(build: Build, id: string, from: V3 | null, hit: Hit | null, ends: number): ShockProposal {
+  const bar = id === 'link', firm = bar && ends === FIXED, tie = id === 'rope', HINT = tie ? 'Ropes are tied to solid parts, or wound by a Winch' : bar ? 'Links are pinned to beams and boxes' : 'Drive shafts join two axles, or an engine to an axle', stud = endAt(build, id, hit), next = tie ? 'Now click the part for the other end' : bar ? 'Now click the hole for the other end' : 'Now click the shaft at the other end';
+  if (!from) return { part: null, why: hit?.part && !stud ? HINT : null, say: stud ? (tie ? 'Click to tie it here' : firm ? 'Click to bolt it on here' : bar ? 'Click to pin it here' : 'Click to join this shaft') : HINT };
   if (!stud) return { part: null, why: hit?.part ? HINT : null, say: next };
   if (eq(stud, from)) return { part: null, why: null, say: next };
-  const part = build.anew(spec(id, from, 0, { to: sub(stud, from) })), why = build.blocked(part); if (why) return { part, why, say: why };
+  const part = build.anew(spec(id, from, 0, { to: sub(stud, from), ...(bar ? { tune: ends } : {}) })), why = build.blocked(part); if (why) return { part, why, say: why };
   const m = compile([...build.parts, { ...part, uid: -1 }]), note = m.notes.find(n => n.uid === -1); if (note) return { part, why: null, say: `Click to fit it. ${note.text}` };
+  if (tie) { const r = m.ropes.find(q => q.part.uid === -1); return { part, why: null, say: r?.reel ? 'Click to tie it. The winch will wind it' : 'Click to tie it' }; }
+  if (firm) { const was = new Set(compile(build.parts).notes.map(n => n.uid)), stops = m.notes.find(n => n.text.startsWith(FROZEN) && !was.has(n.uid)), p = stops && build.parts.find(q => q.uid === stops.uid); return { part, why: null, say: p ? `Click to bolt it on. The ${called(p.id)} could not move any more` : 'Click to bolt it on. That makes one firm piece' }; }
   const l = m.links.find(q => q.part.uid === -1); if (!l) return { part, why: null, say: 'Click to fit it here' };
   return { part, why: null, say: l.a === l.b ? 'Click to fit it as a brace' : m.play(l.a, l.b) ? 'Click to pin it. What it holds can still move' : 'Click to pin it. That holds the two pieces firm' };
 }
 /** The tools that work with two clicks, one for each end. */
-export const spanTool = (id: string) => id === 'link' || id === 'driveshaft' || id === 'shock';
-export const spanReach = (id: string): [number, number] => (id === 'link' ? [LINK_MIN, LINK_MAX] : id === 'driveshaft' ? [SHAFT_MIN, SHAFT_MAX] : [SHOCK_MIN, SHOCK_MAX]);
+export const spanTool = (id: string) => id === 'link' || id === 'driveshaft' || id === 'shock' || id === 'rope';
+export const spanReach = (id: string): [number, number] => (id === 'link' ? [LINK_MIN, LINK_MAX] : id === 'rope' ? [LINK_MIN, ROPE_MAX] : id === 'driveshaft' ? [SHAFT_MIN, SHAFT_MAX] : [SHOCK_MIN, SHOCK_MAX]);
 export const spanStud = (build: Build, id: string, hit: Hit | null) => (id === 'shock' ? studAt(build, hit) : endAt(build, id, hit));
-export const proposeSpan = (build: Build, id: string, from: V3 | null, hit: Hit | null) => (id === 'shock' ? proposeShock(build, from, hit) : proposeLink(build, id, from, hit));
+export const proposeSpan = (build: Build, id: string, from: V3 | null, hit: Hit | null, ends = 0) => (id === 'shock' ? proposeShock(build, from, hit) : proposeLink(build, id, from, hit, ends));
 /** Is there still something here for this tool to hold on to? */
 export const spanHolds = (build: Build, id: string, at: V3) => (id === 'driveshaft' ? !!shaftEnd(build.parts, at, null) : build.solid.has(key(at)));

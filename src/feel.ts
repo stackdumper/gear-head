@@ -6,7 +6,7 @@ const fast = (v: number) => smooth(5, 60, v);
 export const wideness = (v: number) => 44 + 26 * fast(v);
 /** A wider view shrinks the machine, so the camera moves in to make up for most of it. */
 export const closeness = (v: number) => 0.88 - 0.24 * fast(v);
-const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 let rough = 0;
 /** Shakes with the speed of the ground and with an engine that works hard. */
 export function shake(camera: PerspectiveCamera, v: number, grounded: boolean, power: number, clock: number, dt: number) {

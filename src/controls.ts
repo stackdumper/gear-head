@@ -1,12 +1,14 @@
 import type { Channel } from './build.ts';
+import { isNozzle } from './rocketparts.ts';
 import { defOf } from './build.ts';
 import { Drive } from './drivetrain.ts';
 import { DOING, oneWays, reached, runsFree } from './freewheel.ts';
 import { LOW } from './gearbox.ts';
+import { myMotors } from './follow.ts';
 import type { Sim } from './sim.ts';
 
 /** What to call each pair of keys, or single key, on the bench and in the meadow. */
-export const KEY_NAMES: Record<Channel, string> = { drive: 'W / S', a: 'R / F', b: 'T / G', c: 'Y / H', on: 'Always on', steer: 'A / D', v: 'V', x: 'X', z: 'Z' };
+export const KEY_NAMES: Record<Channel, string> = { drive: 'W / S', a: 'R / F', b: 'T / G', c: 'Y / H', on: 'Always on', steer: 'A / D', v: 'V', x: 'X', z: 'Z', fire: 'Enter' };
 export type Hint = [string, string];
 
 const clutchText = (sim: Sim, channel: Channel) => {
@@ -30,13 +32,33 @@ export function wayBack(sim: Sim): string | null {
   if (!drive.length || !drive.every(e => runsFree(m, D, e.node, ends))) return null; const keys = [...new Set(ways.filter(f => !f.stop && !sim.locks(f.part) && drive.some(e => reached(m, D.gears, e.node, 1).has(f.into))).map(f => KEY_NAMES[f.part.channel]))];
   return keys.length ? `S does not get through a freewheel. Press ${keys.join(' and ')} to lock ${ways.length > 1 ? 'them' : 'it'}, and the motors drive backwards too` : null;
 }
+/** What is told only as long as it is so. */
+const LEVER = 'throttle up, down', PASSING = new Set(['light booster', 'parachute', 'let go', LEVER, 'rocket throttle', 'tilt the nozzle', 'lean that way']);
 /** Adds servos, clutches and gearboxes to the hints shown while driving, or brings those already there up to date. */
+/** What the keys do for a rocket: each throttle, boosters that are not lit yet, and parachutes. */
+function rocketHints(sim: Sim, also: (key: string, what: string) => void) {
+  const r = sim.rockets, motors = myMotors(sim); for (const { part: p } of motors) if (isNozzle(p.id)) also(KEY_NAMES[p.channel].replace(' /', ''), p.channel === 'on' ? '' : p.channel === 'drive' ? 'rocket throttle' : LEVER); else if (!r.lit.has(p.uid) && r.has(p) > 0) also(KEY_NAMES[p.channel], 'light booster');
+  if (r.chutes.some(p => !r.open.has(p.uid))) also('V', 'parachute'); const swings = motors.filter(q => q.part.tune && isNozzle(q.part.id)); if (r.turner === 'pilot') also('W A S D', 'high up: turn the nose'); else if (swings.length) also('W A S D', swings.some(q => q.part.tune === 2) ? 'tilt the nozzle' : 'lean that way');
+}
 export function jointHints(sim: Sim, hints: Hint[]): Hint[] {
-  const out = [...hints], set = (key: string, what: string, over: boolean) => { const old = out.find(h => h[0] === key); if (!old) out.push([key, what]); else if (over) out[out.indexOf(old)] = [key, what]; };
+  const out = hints.map((x): Hint => [...x]), set = (key: string, what: string, over: boolean) => { const old = out.find(h => h[0] === key); if (!old) out.push([key, what]); else if (over) out[out.indexOf(old)] = [key, what]; };
+  for (const h of out) h[1] = h[1].split(/, (?!down)/).filter(w => !PASSING.has(w)).join(', '); // told again below, as long as it is so
+  for (let i = out.length - 1; i >= 0; i--) if (!out[i][1]) out.splice(i, 1);
   for (const j of sim.joints) if (j.j.kind === 'servo') set(KEY_NAMES[j.j.part.channel].replace(' /', ''), j.j.part.channel === 'steer' && sim.wheels.some(w => w.steered) ? 'steer' : 'servo', false);
+  for (const h of sim.helms) set(KEY_NAMES[h.part.channel].replace(' /', ''), h.gain ? 'steer' : 'turn and back', false);
   for (const p of sim.m!.parts) if (defOf(p).clutch || defOf(p).box?.by === 'low') set(KEY_NAMES[p.channel], clutchText(sim, p.channel), true);
+  const also = (key: string, what: string) => { const old = out.find(h => h[0] === key); if (!old) out.push([key, what]); else if (!`, ${old[1]}, `.includes(`, ${what}, `)) old[1] += `, ${what}`; }; // guns may share a key with a clutch
+  for (const x of sim.guns.list) if (x.length && !x.blocked) also(KEY_NAMES[x.breech.channel], 'fire'); for (const x of sim.releases.list) also(KEY_NAMES[x.part.channel], 'let go'); rocketHints(sim, also); for (const x of sim.rockets.heads) also(KEY_NAMES[x.channel], 'set off');
+  for (const p of sim.m!.parts) if (p.id === 'winch' || p.id === 'piston') { const turned = p.spin === 'ccw'; also(KEY_NAMES[p.channel].replace(' /', ''), p.id === 'winch' ? turned ? 'let out, wind in' : 'wind in, let out' : turned ? 'piston in, out' : 'piston out, in'); }
+  for (const j of sim.works.jaws) { const key = KEY_NAMES[j.part.channel], old = out.find(h => h[0] === key), held = sim.works.jaws.some(q => q.part.channel === j.part.channel && q.end); if (old) old[1] = old[1].split(', ').filter(w => w !== 'grab' && w !== 'open the grabber').join(', '); const says = held ? 'open the grabber' : 'grab'; if (!old) out.push([key, says]); else old[1] += `${old[1] ? ', ' : ''}${says}`; }
+  if (sim.works.free.length) set('U', sim.works.hooked.length ? 'let go of the rope' : 'hook the rope on', true);
   const g = sim.shifter.shown(); if (g?.names.length) set('Q E', g.self ? `take over (${g.says})` : `gear ${g.says}`, true);
-  return out;
+  const last = (h: Hint) => +['K', 'L', '⌫'].includes(h[0]); return out.sort((a, b) => last(a) - last(b)); // what every machine has comes last
+}
+/** Pairs of keys that do the same stand side by side, with the words once. */
+export function together(hints: Hint[]): { keys: string[]; what: string }[] {
+  const out: { keys: string[]; what: string }[] = [], pair = (k: string) => k.split(' ').length === 2;
+  for (const [key, what] of hints) { const o = pair(key) && out.find(q => q.what === what && pair(q.keys[0])); if (o) o.keys.push(key); else out.push({ keys: [key], what }); } return out;
 }
 /** True when an engine that should turn cannot, because the clutches now join shafts that disagree. */
 export const seized = (sim: Sim) => {

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chart, SIDE, grain, square, stepFor } from '../src/chart.ts';
-import { REGION, roadsIn, setWorld } from '../src/land.ts';
-import { placesIn } from '../src/places.ts';
+import { roadsIn, setWorld } from '../src/land.ts';
+import { REGION, placesIn } from '../src/places.ts';
 
 const box = (x: number, z: number, span: number) => ({ x0: x - span / 2, x1: x + span / 2, z0: z - span / 3.1, z1: z + span / 3.1 }), all = (c: Chart, b: ReturnType<typeof box>, step: number, flags = true) => { let n = 0; while (c.work(b, step, 1e9, flags) && n++ < 50); };
 const spread = (a: number, b: number) => Math.max(...[0, 8, 16].map(s => Math.abs(((a >> s) & 255) - ((b >> s) & 255))));
@@ -21,7 +21,7 @@ test('dragging the map only works out what comes into view, a little at a time, 
 });
 test('no road and no flag is missing from the map, and it never keeps more than so much', () => {
   const c = new Chart(); for (const [x, z, span] of [[0, 0, 6000], [31000, -17000, 9000]]) {
-    const b = box(x, z, span); all(c, b, stepFor(span / 310)); const near = c.around(b).map(([i, j]) => c.region(i, j)!), roads = new Set(near.flatMap(r => r.roads.map(q => q.id))), places = new Set(near.map(r => r.place!.id));
+    const b = box(x, z, span); all(c, b, stepFor(span / 310)); const near = c.around(b).map(([i, j]) => c.region(i, j)!), roads = new Set(near.flatMap(r => r.roads.map(q => q.id))), places = new Set(c.flags(b).map(p => p.id));
     for (const r of roadsIn(b.x0, b.z0, b.x1, b.z1)) assert.ok(roads.has(r.id), r.id); for (const p of placesIn(b.x0, b.z0, b.x1, b.z1)) assert.ok(places.has(p.id), p.id);
   }
   for (let i = 0; i < 14; i++) all(c, box(i * 5 * REGION, 0, 9000), 6, false); assert.ok(c.size <= 1600, `${c.size}`);

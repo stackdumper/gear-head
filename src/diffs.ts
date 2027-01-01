@@ -20,6 +20,7 @@ export function diffNotes(m: Machine): Machine['notes'] {
   const diffs = m.parts.filter(p => isDiff(p.id) && !(defOf(p).lock && p.tune)); if (!diffs.length || !m.parts.some(p => defOf(p).engine)) return [];
   const engines = new Set<number>(), work = new Set<number>(), wheels = m.parts.filter(p => defOf(p).wheel && !m.nodes[m.shaft(p.uid, 0)].loose).length;
   for (const p of m.parts) { const d = defOf(p); if (!d.shafts.length) continue; const n = m.shaft(p.uid, 0); if (d.engine) engines.add(n); else if (d.wheel || d.prop || d.joint) work.add(n); }
+  for (const k of m.racks) work.add(k.node);
   const holds = new Set([...engines, ...work, ...m.parts.filter(p => p.id === 'worm' || defOf(p).gear?.kind === 'worm').map(p => m.shaft(p.uid, 0))]); // whatever can push back
   if (wheels && (wheels < 3 || balance(m.parts, p => !!m.nodes[m.shaft(p.uid, 0)]?.loose).falls)) return [];
   const reach = new Map(diffs.map(p => [p.uid, [0, 1, 2].map(i => beyond(m, m.shaft(p.uid, i), p.uid))])), across = new Set<number>();
@@ -46,5 +47,5 @@ export function unlike(m: Machine, uid: number): boolean {
   const own = [0, 1, 2].map(i => m.shaft(uid, i)), out = new Set([own[0]]), queue = [own[0]];
   for (let n = queue.pop(); n !== undefined; n = queue.pop()) for (const c of m.constraints)
     if (c.terms.length === 2 && c.clutch === undefined && !c.terms.every(t => own.includes(t[0])) && c.terms.some(t => t[0] === n)) for (const [k] of c.terms) if (!out.has(k)) { out.add(k); queue.push(k); }
-  const geared = isDiff(m.parts.find(p => p.uid === uid)!.id); return m.parts.some(p => (p.id === 'tee' || isDiff(p.id)) && isDiff(p.id) !== geared && out.has(m.shaft(p.uid, 0)));
+  const geared = isDiff(m.parts.find(p => p.uid === uid)!.id); return m.parts.some(p => (p.id === 'tee' || p.id === 'heavytee' || isDiff(p.id)) && isDiff(p.id) !== geared && out.has(m.shaft(p.uid, 0)));
 }

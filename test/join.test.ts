@@ -9,7 +9,7 @@ import { join, notTouching } from '../src/join.ts';
 import { norm, sub } from '../src/math.ts';
 import type { V3 } from '../src/math.ts';
 
-const Zs = face('z'), SIZES = [8, 16, 24, 40];
+const Zs = face('z'), SIZES = [8, 16, 24, 32, 40, 48];
 /** A beam with an axle and a gear on it, and a second axle some holes along that ends inside the beam. */
 const bench = (gear: number, holes: number, y = 5) => { const b = new Build(); b.place([spec('beam', [-7, y, 0], face('x'), { n: 15 }), spec('axle', [0, y, -1], Zs, { n: 3 }), spec(`gear${gear}`, [0, y, 1], Zs), spec('axle', [holes, y, -1], Zs, { n: 2 })]); assert.equal(b.parts.length, 4); return b; };
 const hover = (b: Build, id: string, to: V3, from: V3 = [to[0], to[1], 20], carried = false) => { const ray = { o: from, d: norm(sub(to, from)) }, h = pick(b, ray); return join(b, id, h, ray, h && propose(b, { id, n: 1, color: 0, turn: 0 }, h), carried)!; };

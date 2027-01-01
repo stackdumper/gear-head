@@ -27,7 +27,7 @@ export function reachOf(m: Machine, D: Drive, node: number, matters: number[]): 
 /** Works out which way each engine must turn to go forwards, so W always means "go", and so that engines on the same gears pull together. */
 export function turning(m: Machine, D: Drive, fwd: V3, com: V3, sense = steeringSense(m, fwd)): Turning[] {
   const spin = (p: Part) => m.shaft(p.uid, 0), wheels = m.parts.filter(p => defOf(p).wheel && !m.nodes[spin(p)].loose), fans = m.parts.filter(p => defOf(p).prop && !m.nodes[spin(p)].loose), matters = [...wheels, ...fans].map(spin);
-  const steers = m.parts.some(q => q.id === 'steer') || m.joints.some(j => j.part.channel === 'steer' && sense.get(j.part.uid)?.wheels.size);
+  const steers = m.parts.some(q => q.id === 'steer') || m.joints.some(j => j.part.channel === 'steer' && sense.get(j.part.uid)?.wheels.size) || m.parts.some(p => defOf(p).helm && p.channel === 'steer' && sense.get(p.uid)?.wheels.size);
   // Electric motors that only fan a balloon along, or lift on R and F, turn slowly: such machines are steered by a feather touch.
   const floats = m.parts.some(p => defOf(p).lift), calm = (e: number[]) => floats && !wheels.some(w => Math.abs(e[spin(w)]) > 1e-9);
   const out = m.parts.filter(p => defOf(p).engine).map((p): Turning & { e: number[] } => {

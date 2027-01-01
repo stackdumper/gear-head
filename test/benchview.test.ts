@@ -15,7 +15,7 @@ const view = (o: Partial<View> = {}): View => ({ yaw: 0.72, pitch: 0.42, dist: 4
 const seen = (v: View, p: V3) => { const c = Math.cos(v.yaw), s = Math.sin(v.yaw), q = Math.sin(v.pitch), r = Math.cos(v.pitch), d = [p[0] - v.target.x, p[1] - v.target.y, p[2] - v.target.z], deep = v.dist - (d[0] * c * r + d[1] * q + d[2] * s * r); return [((d[0] * s - d[2] * c) * v.dist) / deep, ((-d[0] * c * q + d[1] * r - d[2] * s * q) * v.dist) / deep]; };
 
 test('the view goes from below the deck to above the tallest thing that can be built, and no further', () => {
-  const v = view(); for (let i = 0; i < 100; i++) pan(v, 0, 1, 0); assert.equal(v.target.y, HIGH); for (let i = 0; i < 100; i++) pan(v, 0, -1, 0); assert.equal(v.target.y, LOW); assert.ok(LOW < 0);
+  const v = view(); for (let i = 0; i < 250; i++) pan(v, 0, 1, 0); assert.equal(v.target.y, HIGH); for (let i = 0; i < 250; i++) pan(v, 0, -1, 0); assert.equal(v.target.y, LOW); assert.ok(LOW < 0);
   const b = new Build(); b.place([spec('beam', [0, 0, 0], face('y'), { n: 14 })]); b.place([spec('wheelL', [2, 0, 0], face('z'))]); assert.ok(HIGH > BOUNDS.y + 1 + liftNeeded(b.parts), 'even on big wheels');
   for (let i = 0; i < 100; i++) pan(v, 1, 0, 1); assert.ok(Math.abs(v.target.x) <= SIDE && Math.abs(v.target.z) <= SIDE);
 });

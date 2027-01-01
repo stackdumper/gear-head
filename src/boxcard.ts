@@ -20,6 +20,8 @@ export const asRatio = (r: number) => (Math.abs(r) > 1.0001 ? `1 : ${round(Math.
 const names = (id: string) => { const b = boxOf({ id })!; return b.by === 'low' ? ['Low', 'Normal'] : b.gears.map((_, i) => String(i + 1)); };
 /** One line for the tray. */
 export const boxInShort = (id: string) => { const b = boxOf({ id })!; return [b.by === 'low' ? 'Low and normal' : `${b.back ? 'R and ' : ''}${b.gears.length} gears`, `${asRatio(b.gears[0])} to ${asRatio(b.gears.at(-1)!)}`, `takes ${torque(b.hold)}`, `${Math.round(defOf({ id }).mass * KG)} kg`].join('   '); };
+/** The same for a box that turns a corner. */
+export const cornerInShort = (id: string) => `takes ${torque(defOf({ id }).corner!)}   ${Math.round(defOf({ id }).mass * KG)} kg`;
 
 export interface BoxFacts { /** top speed in every gear, slowest first; empty when nothing says so yet */ speeds: number[]; /** the most turning force the engines can bring to its near end */ gets: number }
 /** What this box does in this machine. */

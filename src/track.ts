@@ -1,7 +1,7 @@
 import type { V3 } from './math.ts';
 import { ROTS, add, axisOf, clamp, eq, sub } from './math.ts';
 import type { Build, Part, PartSpec } from './build.ts';
-import { cells, defOf, dirOf, discRadius, meshes, spec } from './build.ts';
+import { cells, defOf, dirOf, discRadius, halfStuds, meshes, midOf, spec } from './build.ts';
 import type { Joint, Machine, Node } from './drivetrain.ts';
 import type { Hit, Ray } from './placement.ts';
 import { called } from './parts.ts';
@@ -13,25 +13,29 @@ import { called } from './parts.ts';
  */
 export const isTrack = (p: { id: string }) => p.id === 'track';
 /** How thick the links are, half as wide as they are, by the width chosen, and what a stud of track weighs. */
-export const THICK = 0.2, HALF = [0.46, 0.92], WEIGHT = [0.3, 0.55];
+export const THICK = 0.2, HALF = [0.46, 0.92, 1.42, 1.9], WEIGHT = [0.3, 0.55, 0.9, 1.3];
+/** The width that goes with these wheels: a broad wheel asks for a broad track. */
+export const widthFor = (p: { id: string }) => Math.round(halfStuds(p) * 2);
+/** Is the middle of this wheel in the plane of the track, or as near as the grid allows? */
+const inPlane = (p: PartSpec, a: number, at: number) => Math.abs(midOf(p)[a] - at) < 0.6;
 export const halfOf = (t: { tune?: number }) => HALF[t.tune ?? 0] ?? HALF[0];
 /** A wheel this close to a run of the track is touched by it. */
 const TOUCH = 0.13;
 const UP = 1;
 /** The level axis across which a track lies ahead and behind, and which way it runs when its shafts turn forwards: +1 is along the ground from low numbers to high ones. */
 export const planeOf = (t: PartSpec) => { const a = axisOf(dirOf(t)); return { a, h: a === 2 ? 0 : 2, way: a === 2 ? 1 : -1 } as const; };
-export const rollRadius = (p: { id: string }) => { const d = defOf(p); return d.wheel?.r ?? (d.gear && !d.gear.kind ? d.gear.r : 0); };
+export const rollRadius = (p: { id: string }) => { const d = defOf(p); return d.wheel?.r ?? (d.gear && !d.gear.kind && !d.gear.ring ? d.gear.r : 0); };
 const far = (t: PartSpec) => add(t.pos, t.to!);
 
 /** The two wheels a track was laid round first, or null if either is missing. */
 export function trackEnds<T extends PartSpec>(t: PartSpec, parts: T[]): [T, T] | null {
   if (!t.to) return null; const { a, h } = planeOf(t); if (a === UP || t.to[a] || !t.to[h]) return null;
-  const at = (c: V3) => parts.find(p => rollRadius(p) > 0 && eq(p.pos, c) && axisOf(dirOf(p)) === a), f = at(t.pos), b = at(far(t)); return f && b ? [f, b] : null;
+  const at = (c: V3) => parts.find(p => rollRadius(p) > 0 && eq(p.pos, c) && axisOf(dirOf(p)) === a), f = at(t.pos), b = at(far(t)); return f && b && inPlane(b, a, midOf(f)[a]) ? [f, b] : null;
 }
 /** Everything the track could run over: its two ends and what stands between them in the same plane. */
 export function rollersOf<T extends PartSpec>(t: PartSpec, parts: T[]): T[] {
-  const ends = trackEnds(t, parts); if (!ends) return []; const { a, h } = planeOf(t), lo = Math.min(t.pos[h], far(t)[h]), hi = Math.max(t.pos[h], far(t)[h]);
-  return parts.filter(p => ends.includes(p) || rollRadius(p) > 0 && axisOf(dirOf(p)) === a && p.pos[a] === t.pos[a] && p.pos[h] >= lo && p.pos[h] <= hi && (defOf(p).wheel || !parts.some(q => q !== p && meshes(p, q)) && !parts.some(c => c.id === 'chain' && cells(c).some(x => eq(x, p.pos)))));
+  const ends = trackEnds(t, parts); if (!ends) return []; const { a, h } = planeOf(t), at = midOf(ends[0])[a], lo = Math.min(t.pos[h], far(t)[h]), hi = Math.max(t.pos[h], far(t)[h]);
+  return parts.filter(p => ends.includes(p) || rollRadius(p) > 0 && axisOf(dirOf(p)) === a && inPlane(p, a, at) && p.pos[h] >= lo && p.pos[h] <= hi && (defOf(p).wheel || !parts.some(q => q !== p && meshes(p, q)) && !parts.some(c => c.id === 'chain' && cells(c).some(x => eq(x, p.pos)))));
 }
 
 // ---- the shape of the loop -------------------------------------------------------------------------
@@ -78,13 +82,13 @@ export function on(p: Piece, k: number, to: Spot = { x: 0, y: 0, nx: 0, ny: 0 })
   return to;
 }
 export const ringOf = (p: PartSpec, h: 0 | 2): Ring => ({ x: p.pos[h], y: p.pos[1] + 0.5, r: rollRadius(p) });
-export interface Course { rollers: Part[]; rings: Ring[]; seq: number[]; loop: Loop; /** studs of it that lie on the ground */ flat: number }
+export interface Course { /** where its middle line lies across */ at: number; rollers: Part[]; rings: Ring[]; seq: number[]; loop: Loop; /** studs of it that lie on the ground */ flat: number }
 let kept = new WeakMap<Part[], Map<string, Course | null>>();
 /** Where a track runs on this machine as it is built. */
 export function courseOf(t: PartSpec, parts: Part[]): Course | null {
   const k = `${t.pos}|${t.to}|${t.rot}`, m = kept.get(parts) ?? kept.set(parts, new Map()).get(parts)!, had = m.get(`${k}|${parts.length}`); if (had) return had;
   const rollers = rollersOf(t, parts); if (rollers.length < 2) return null; const { h } = planeOf(t), rings = rollers.map(p => ringOf(p, h)), seq = around(rings); if (seq.length < 2) return null;
-  const loop = lay(rings, seq), flat = loop.pieces.reduce((s, p) => s + (p.ny < -0.95 ? p.len : 0), 0), c = { rollers, rings, seq, loop, flat }; m.set(`${k}|${parts.length}`, c); return c;
+  const loop = lay(rings, seq), flat = loop.pieces.reduce((s, p) => s + (p.ny < -0.95 ? p.len : 0), 0), at = midOf(trackEnds(t, parts)![0])[planeOf(t).a], c = { at, rollers, rings, seq, loop, flat }; m.set(`${k}|${parts.length}`, c); return c;
 }
 export const trackMass = (t: PartSpec, parts: Part[]) => (courseOf(t, parts)?.loop.length ?? 0) * (WEIGHT[t.tune ?? 0] ?? WEIGHT[0]);
 
@@ -94,19 +98,19 @@ function hits(points: Spot[], at: number, half: number, a: 0 | 1 | 2, h: 0 | 2, 
   const def = defOf(p), room = THICK / 2 + 0.02, b = axisOf(dirOf(p)), near = (d: number, e: number) => Math.abs(d) < half + e - 0.02;
   const disc = (x: number, y: number, r: number) => points.some(q => Math.hypot(q.x - x, q.y - y) < r + room), box = (x: number, y: number, ex: number, ey: number) => points.some(q => Math.hypot(Math.max(0, Math.abs(q.x - x) - ex), Math.max(0, Math.abs(q.y - y) - ey)) < room);
   if (def.layer === 'link') { if (!p.to) return false; const n = Math.ceil(Math.hypot(...p.to) / 0.25); for (let i = 0; i <= n; i++) { const c = p.pos.map((x, k) => x + (p.to![k] * i) / n) as V3; if (near(c[a] - at, 0.15) && disc(c[h], c[1] + 0.5, 0.15)) return true; } return false; }
-  if (def.layer === 'spin') { const r = discRadius(def), w = def.wheel ? 0.42 : 0.25; if (b === a) return near(p.pos[a] - at, w) && disc(p.pos[h], p.pos[1] + 0.5, r); return near(p.pos[a] - at, r) && box(p.pos[h], p.pos[1] + 0.5, b === h ? w : r, b === 1 ? w : r); }
+  if (def.layer === 'spin') { const r = discRadius(def), w = def.wheel ? 0.42 + halfStuds(p) : 0.25; if (b === a) return near(midOf(p)[a] - at, w) && disc(p.pos[h], p.pos[1] + 0.5, r); return near(p.pos[a] - at, r) && box(p.pos[h], p.pos[1] + 0.5, b === h ? w : r, b === 1 ? w : r); }
   return cells(p).some(c => { if (def.layer === 'axle') { const e = (k: number) => (k === b ? 0.5 : 0.18); return near(c[a] - at, e(a)) && (b === a ? disc(c[h], c[1] + 0.5, 0.18) : box(c[h], c[1] + 0.5, e(h), e(1))); } return near(c[a] - at, 0.42) && box(c[h], c[1] + 0.5, 0.42, 0.42); });
 }
 const places = (l: Loop) => l.pieces.flatMap(p => { const n = Math.ceil(p.len / 0.2); return Array.from({ length: n }, (_, i) => on(p, (i + 0.5) / n)); });
 /** What the track would run into, if anything. */
 export function inTheWay(t: PartSpec, parts: Part[]): Part | null {
   const c = courseOf(t, parts); if (!c) return null; const { a, h } = planeOf(t), pts = places(c.loop);
-  return parts.find(p => { if (isTrack(p) && p.uid === (t as Partial<Part>).uid || c.rollers.includes(p)) return false; if (isTrack(p)) { if (eq(p.pos, t.pos) && eq(p.to!, t.to!)) return false; const o = courseOf(p, parts); if (!o || axisOf(dirOf(p)) !== a || Math.abs(p.pos[a] - t.pos[a]) >= halfOf(p) + halfOf(t) - 0.02) return false; const q = places(o.loop); return pts.some(x => q.some(y => Math.hypot(x.x - y.x, x.y - y.y) < THICK)); } return hits(pts, t.pos[a], halfOf(t), a, h, p); }) ?? null;
+  return parts.find(p => { if (isTrack(p) && p.uid === (t as Partial<Part>).uid || c.rollers.includes(p)) return false; if (isTrack(p)) { if (eq(p.pos, t.pos) && eq(p.to!, t.to!)) return false; const o = courseOf(p, parts); if (!o || axisOf(dirOf(p)) !== a || Math.abs(o.at - c.at) >= halfOf(p) + halfOf(t) - 0.02) return false; const q = places(o.loop); return pts.some(x => q.some(y => Math.hypot(x.x - y.x, x.y - y.y) < THICK)); } return hits(pts, c.at, halfOf(t), a, h, p); }) ?? null;
 }
 const said = (p: Part, wide: boolean) => (isTrack(p) ? 'Another track is in the way' : `The ${called(p.id)} is in the way of the track${wide ? '. A normal one may fit' : ''}`);
 const STEERS = 'That wheel steers, so a track would come off it. Use a plain axle or a spring hub';
 /** The hub that swings this wheel round, if one does. */
-const steered = (parts: Part[], p: PartSpec) => { const a = axisOf(dirOf(p)); return parts.some(h => h.id === 'steer' && axisOf(dirOf(h)) === a && [0, 1, 2].every(k => k === a || h.pos[k] === p.pos[k]) && Math.abs(h.pos[a] - p.pos[a]) < 4 && (p.pos[a] - h.pos[a]) * dirOf(h)[a] > 0 && !parts.some(q => q !== h && defOf(q).layer === 'solid' && cells(q).some(c => [0, 1, 2].every(k => (k === a ? (c[k] - h.pos[k]) * (c[k] - p.pos[k]) < 0 : c[k] === p.pos[k]))))); };
+const steered = (parts: Part[], p: PartSpec) => { const a = axisOf(dirOf(p)); return parts.some(h => h.id === 'steer' && axisOf(dirOf(h)) === a && [0, 1, 2].every(k => k === a || h.pos[k] === p.pos[k]) && Math.abs(h.pos[a] - p.pos[a]) < 4 + halfStuds(p) * 2 && (p.pos[a] - h.pos[a]) * dirOf(h)[a] > 0 && !parts.some(q => q !== h && defOf(q).layer === 'solid' && cells(q).some(c => [0, 1, 2].every(k => (k === a ? (c[k] - h.pos[k]) * (c[k] - p.pos[k]) < 0 : c[k] === p.pos[k]))))); };
 /** Why a track cannot run here, in plain words. */
 export function trackBlocked(parts: Part[], t: PartSpec): string | null {
   if (axisOf(dirOf(t)) === UP) return 'A track runs on wheels that stand upright'; const ends = trackEnds(t, parts); if (!ends) return 'A track needs two wheels in line, one behind the other';
@@ -120,10 +124,10 @@ export function hitsTrack(parts: Part[], p: PartSpec): string | null {
   if (defOf(p).layer === 'link') return null;
   for (const t of parts) if (isTrack(t)) {
     const c = courseOf(t, parts); if (!c) continue; const { a, h } = planeOf(t);
-    if (rollRadius(p) && axisOf(dirOf(p)) === a && p.pos[a] === t.pos[a]) {
+    if (rollRadius(p) && axisOf(dirOf(p)) === a && inPlane(p, a, c.at)) {
       const all = [...parts, { ...p, uid: -9 }], on = courseOf(t, all); if (on?.rollers.some(r => r.uid === -9)) { if (steered(all, p)) return STEERS; const was = inTheWay(t, parts), now = inTheWay(t, all); if (now && now.uid !== -9 && now !== was) return `With this in it the track would run into the ${called(now.id)}`; if (on.seq.length) continue; }
     }
-    if (hits(places(c.loop), t.pos[a], halfOf(t), a, h, p)) return 'A track runs through there';
+    if (hits(places(c.loop), c.at, halfOf(t), a, h, p)) return 'A track runs through there';
   }
   return null;
 }
@@ -131,7 +135,7 @@ export function hitsTrack(parts: Part[], p: PartSpec): string | null {
 export function pickTrack(parts: Part[], t: Part, ray: Ray): number | null {
   const c = courseOf(t, parts); if (!c) return null; const { a, h } = planeOf(t), w = halfOf(t); let best: number | null = null;
   for (const p of c.loop.pieces) { const n = p.r ? Math.ceil(Math.abs(p.dt) / 0.4) : p.len > 0.05 ? 1 : 0;
-    for (let i = 0; i < n; i++) { const q = on(p, (i + 0.5) / n), D = ray.d[h] * q.nx + ray.d[1] * q.ny; if (Math.abs(D) < 1e-6) continue; const k = ((q.x - ray.o[h]) * q.nx + (q.y - 0.5 - ray.o[1]) * q.ny) / D, x = ray.o[h] + ray.d[h] * k - q.x, y = ray.o[1] + ray.d[1] * k - q.y + 0.5; if (k > 0 && Math.abs(ray.o[a] + ray.d[a] * k - t.pos[a]) < w && Math.hypot(x, y) < p.len / n / 2 + 0.05 && (best === null || k < best)) best = k; } }
+    for (let i = 0; i < n; i++) { const q = on(p, (i + 0.5) / n), D = ray.d[h] * q.nx + ray.d[1] * q.ny; if (Math.abs(D) < 1e-6) continue; const k = ((q.x - ray.o[h]) * q.nx + (q.y - 0.5 - ray.o[1]) * q.ny) / D, x = ray.o[h] + ray.d[h] * k - q.x, y = ray.o[1] + ray.d[1] * k - q.y + 0.5; if (k > 0 && Math.abs(ray.o[a] + ray.d[a] * k - c.at) < w && Math.hypot(x, y) < p.len / n / 2 + 0.05 && (best === null || k < best)) best = k; } }
   return best;
 }
 
@@ -141,7 +145,7 @@ const HINT = 'Tracks go round wheels. Point at one';
 /** The wheels in line with this one that a track could go round, front to back. Wheels that steer end the row. */
 function row(parts: Part[], p: Part): Part[] {
   const a = axisOf(dirOf(p)); if (a === UP) return [p]; const h = a === 2 ? 0 : 2, taken = parts.filter(isTrack).flatMap(t => rollersOf(t, parts));
-  const all = parts.filter(q => q === p || rollRadius(q) > 0 && axisOf(dirOf(q)) === a && q.pos[a] === p.pos[a] && !taken.includes(q) && (defOf(q).wheel || !parts.some(o => o !== q && (meshes(q, o) || o.id === 'chain' && cells(o).some(c => eq(c, q.pos)))))).sort((x, y) => x.pos[h] - y.pos[h]);
+  const all = parts.filter(q => q === p || rollRadius(q) > 0 && axisOf(dirOf(q)) === a && q.pos[a] === p.pos[a] && inPlane(q, a, midOf(p)[a]) && !taken.includes(q) && (defOf(q).wheel || !parts.some(o => o !== q && (meshes(q, o) || o.id === 'chain' && cells(o).some(c => eq(c, q.pos)))))).sort((x, y) => x.pos[h] - y.pos[h]);
   const at = all.indexOf(p); let i = at, j = at; while (i > 0 && !steered(parts, all[i - 1])) i--; while (j < all.length - 1 && !steered(parts, all[j + 1])) j++; return all.slice(i, j + 1);
 }
 /** What the track tool would do here: round all wheels in line with this one, or only from the one a drag began at. */
@@ -175,7 +179,7 @@ export function retie(build: Build, tied: Tied[], put: Part[]): string | null {
   return why;
 }
 /** Would this other width run into something? */
-export const widthBlocked = (build: Build, uids: number[], tune: number): string | null => { for (const t of build.parts) if (uids.includes(t.uid)) { const p = inTheWay({ ...t, tune }, build.parts.map(q => (uids.includes(q.uid) ? { ...q, tune } : q))); if (p) return `The ${called(p.id)} is in the way of a wide track`; } return null; };
+export const widthBlocked = (build: Build, uids: number[], tune: number): string | null => { for (const t of build.parts) if (uids.includes(t.uid)) { const p = inTheWay({ ...t, tune }, build.parts.map(q => (uids.includes(q.uid) ? { ...q, tune } : q))); if (p) return `The ${called(p.id)} is in the way of a wider track`; } return null; };
 
 /** A track after its wheels changed: it lets go of what went and stays round the rest. Null when fewer than two are left in line. */
 export function retrack<T extends PartSpec & { uid?: number }>(t: T, before: Part[], after: Part[]): T | null {
@@ -187,12 +191,14 @@ export function retrack<T extends PartSpec & { uid?: number }>(t: T, before: Par
 export const retracked = (before: Part[], after: Part[], done?: Map<number, unknown>): Part[] => (after.some(isTrack) ? after.flatMap(p => { if (!isTrack(p) || done?.has(p.uid)) return [p]; const e = trackEnds(p, before); if (!e) return [p]; const now = e.map(x => after.find(q => q.uid === x.uid)); if (now.every((q, i) => q && eq(q.pos, e[i].pos) && q.rot === e[i].rot && rollRadius(q) > 0)) return [p]; const r = retrack(p, before, after); return r ? [r] : []; }) : after);
 
 // ---- in the machine ---------------------------------------------------------------------------------
-export interface Track { part: Part; /** all it touches, once each */ on: Part[]; /** in the order it goes round them, as places in `on` */ seq: number[]; rings: Ring[]; length: number; flat: number; mass: number; /** the body that carries most of its wheels */ body: number; why: string | null }
+export interface Track { part: Part; /** where its middle line lies across */ at: number; /** all it touches, once each */ on: Part[]; /** in the order it goes round them, as places in `on` */ seq: number[]; rings: Ring[]; length: number; flat: number; mass: number; /** the body that carries most of its wheels */ body: number; why: string | null }
 /** Every track with what it runs on, and what is wrong with it. Joins the wheels it goes round. */
 export function fitTracks(m: Pick<Machine, 'parts' | 'bodyOf' | 'bodies' | 'nodes' | 'shaft' | 'constraints' | 'joints' | 'hubOf' | 'main'> & { linked: number[] }, notes: Machine['notes'], cuts?: Set<string>): Track[] {
   return m.parts.flatMap((part): Track[] => {
-    if (!isTrack(part) || cuts?.has(`off:${part.uid}`)) return []; const c = courseOf(part, m.parts); if (!c) return [];
-    const { a } = planeOf(part), used = [...new Set(c.seq)], on = used.map(i => c.rollers[i]), seq = c.seq.map(i => used.indexOf(i)), of = (p: Part) => m.bodyOf.get(p.uid)!, count = (b: number) => on.filter(p => of(p) === b).length, bodies = [...new Set(on.map(of))].sort((x, y) => count(y) - count(x)), body = bodies.includes(m.main) ? m.main : bodies[0];
+    if (!isTrack(part) || cuts?.has(`off:${part.uid}`)) return []; const c = courseOf(part, m.parts); if (!c || cuts?.size && c.rollers.some(p => cuts.has(`wheel:${p.uid}`))) return [];
+    const { a } = planeOf(part), used = [...new Set(c.seq)], on = used.map(i => c.rollers[i]), seq = c.seq.map(i => used.indexOf(i)), of = (p: Part) => m.bodyOf.get(p.uid)!, count = (b: number) => on.filter(p => of(p) === b).length, bodies = [...new Set(on.map(of))].sort((x, y) => count(y) - count(x)), most = bodies[0],
+      // With every wheel on a loose piece of its own, none of these can hold the track in shape: then the machine itself does.
+      body = bodies.includes(m.main) || count(most) < 2 && m.linked[m.main] === m.linked[most] && !steady(m.joints, m.main).includes(most) ? m.main : most;
     const mass = c.loop.length * (WEIGHT[part.tune ?? 0] ?? WEIGHT[0]); let why: string | null = null;
     if (on.some(p => m.hubOf.get(p.uid)?.id === 'steer')) why = 'One of its wheels steers, so it would come off. Use plain axles or spring hubs';
     else if (bodies.some(b => m.linked[b] !== m.linked[body])) why = 'Its wheels are on separate pieces. Join them to the same frame';
@@ -202,15 +208,17 @@ export function fitTracks(m: Pick<Machine, 'parts' | 'bodyOf' | 'bodies' | 'node
     const slack = c.rollers.find(p => defOf(p).wheel && !on.includes(p)); if (slack && !why) notes.push({ uid: slack.uid, text: 'The track does not touch this wheel. Move it out to the track, or use a bigger one' });
     if (!why) { const n = on.map(p => m.shaft(p.uid, 0)); on.forEach((p, i) => { if (i && n[i] !== n[0]) m.constraints.push({ terms: [[n[0], rollRadius(on[0])], [n[i], -rollRadius(p)]], track: part.uid }); }); (m.nodes[n[0]] as Node).inertia += mass * rollRadius(on[0]) ** 2;
       if (of(part) !== body) { m.bodies[of(part)] = m.bodies[of(part)].filter(p => p !== part); m.bodies[body].push(part); m.bodyOf.set(part.uid, body); } }
-    return [{ part, on, seq, rings: used.map(i => c.rings[i]), length: c.loop.length, flat: c.flat, mass, body, why }];
+    return [{ part, at: c.at, on, seq, rings: used.map(i => c.rings[i]), length: c.loop.length, flat: c.flat, mass, body, why }];
   });
 }
+/** This piece and all that hinges, servos and slides hold to it. Turntables, links and shock absorbers are left out: what hangs on those may turn right over. */
+export function steady(joints: Joint[], from: number): number[] { const out = [from]; for (const i of out) for (const j of joints) if (j.kind !== 'turn' && (j.a === i || j.b === i)) { const o = j.a === i ? j.b : j.a; if (!out.includes(o)) out.push(o); } return out; }
 /** Does this joint let what it carries turn out of the plane of the track? */
 const leaves = (j: Joint, a: number) => (j.kind === 'slide' ? axisOf(j.about) === a : axisOf(j.about) !== a);
 /** Does it stand between two of these bodies? */
 function parts2(m: { joints: Joint[]; bodies: Part[][] }, j: Joint, bodies: number[]) { const g = m.bodies.map((_, i) => i); for (const k of m.joints) if (k !== j) { const x = g[k.a], y = g[k.b]; if (x !== y) g.forEach((v, i) => { if (v === y) g[i] = x; }); } const p = g[j.a], q = g[j.b]; return p !== q && bodies.some(b => g[b] === p) && bodies.some(b => g[b] === q); }
 /** Which side a track is on, seen by the driver: -1 left, 1 right, 0 when there is only a middle. */
-export function sidesOf(m: Machine, fwd: V3): number[] { const lat = m.tracks.map(t => { const { a } = planeOf(t.part); return (a === 2 ? fwd[0] : -fwd[2]) * t.part.pos[a]; }), mid = (Math.min(...lat) + Math.max(...lat)) / 2; return lat.map(x => (Math.abs(x - mid) < 0.3 ? 0 : Math.sign(x - mid))); }
+export function sidesOf(m: Machine, fwd: V3): number[] { const lat = m.tracks.map(t => { const { a } = planeOf(t.part); return (a === 2 ? fwd[0] : -fwd[2]) * t.at; }), mid = (Math.min(...lat) + Math.max(...lat)) / 2; return lat.map(x => (Math.abs(x - mid) < 0.3 ? 0 : Math.sign(x - mid))); }
 /** How turning a shaft swings a machine on tracks: +1 when its forward pull is on the right and so turns it left, 0 when it moves both sides, null when tracks have nothing to do with it. */
 export function trackSide(m: Machine, effect: number[], fwd: V3): number | null {
   const live = m.tracks.filter(t => !t.why); if (!live.length) return null; const sides = sidesOf(m, fwd), at = m.tracks.map(t => { const { way, h } = planeOf(t.part); return (effect[m.shaft(t.on[0].uid, 0)] ?? 0) * -way * Math.sign(fwd[h]); }), on = [...new Set(m.tracks.flatMap((t, i) => (!t.why && sides[i] && Math.abs(at[i]) > 1e-9 ? [sides[i]] : [])))];

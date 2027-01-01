@@ -3,6 +3,7 @@ import { add, axisOf, eq, key, sub } from './math.ts';
 import type { Build, Part, PartSpec } from './build.ts';
 import { defOf, dirOf, meshes, spec } from './build.ts';
 import { PARTS } from './parts.ts';
+import { isRack, rackSay } from './racks.ts';
 import { chainOn } from './chain.ts';
 import type { Hit, Ray } from './placement.ts';
 import { besideOffsets } from './placement.ts';
@@ -18,7 +19,7 @@ export interface Join {
   /** the gear a click takes into the hand instead, when the one in hand can never work here */
   take: string | null;
 }
-const SIZES = [8, 16, 24, 40].map(t => `gear${t}`);
+const SIZES = [8, 16, 24, 32, 40, 48].map(t => `gear${t}`);
 const plain = (id: string) => !!PARTS[id]?.gear && !PARTS[id].gear!.kind;
 const r = (p: { id: string }) => PARTS[p.id].gear!.r, teeth = (p: { id: string }) => `${PARTS[p.id].gear!.teeth}T`;
 const a = (p: { id: string }) => `${p.id === 'gear8' ? 'an' : 'a'} ${teeth(p)}`, up = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -49,10 +50,10 @@ const spots = (build: Build, id: string, g: Part) => once(build, `spots ${id} ${
 
 /** Another gear in place of `g` that would mesh with `p`, without costing `g` a neighbour it already turns. */
 function instead(build: Build, p: PartSpec, g: Part): string | null {
-  const mates = build.parts.filter(q => q !== g && meshes(g, q));
+  if (defOf(g).gear!.ring) return null; const mates = build.parts.filter(q => q !== g && meshes(g, q));
   return [p.id, ...SIZES].find(id => { const n = { ...g, id }; return id !== g.id && meshes(n, p) && mates.every(q => meshes(n, q)) && build.without([g.uid], () => !build.trial([n, p])); }) ?? null;
 }
-/** 16T gears never line up with the other sizes on the grid. */
+/** Gears of some sizes never line up on the grid: 8T, 24T and 40T are one family, 16T, 32T and 48T the other. */
 export const needChain = (p: PartSpec, q: PartSpec) => plain(p.id) && plain(q.id) && !besideOffsets(r(p) + r(q), 2).length;
 /** What to do about a gear that does not mesh with the one beside it. */
 function remedy(build: Build, p: PartSpec, g: Part, no: boolean, carried: boolean): Pick<Join, 'rings' | 'take'> & { text: string } {
@@ -69,7 +70,7 @@ function remedy(build: Build, p: PartSpec, g: Part, no: boolean, carried: boolea
   if (near) return answer(`${click ? `Click to take ${a(near)} for the ring` : `${up(a(near))} fits on the ring`}${chain ? chain : swap ? `, or ${swap}` : ''}`, [near], click ? near.id : null);
   if (chain) return answer('Link them with a chain', []);
   if (swap) return answer(up(swap), []);
-  return answer(never ? '16Ts only join 16Ts. 8T, 24T and 40T gears all join each other' : 'There is no free spot beside it. Make some room first', []);
+  return answer(never ? '8T, 24T and 40T gears all join each other, and so do 16T, 32T and 48T' : 'There is no free spot beside it. Make some room first', []);
 }
 
 /** Where the cursor crosses the plane a gear turns in. */
@@ -95,6 +96,7 @@ function neighbour(build: Build, id: string, hit: Hit | null, ray: Ray, p: PartS
 /** Look again at where a gear in hand is about to go. `got` is what plain placement makes of it. */
 export function join(build: Build, id: string, hit: Hit | null, ray: Ray, got: { part: PartSpec; why: string | null } | null, carried = false): Join | null {
   const as = (j: Partial<Join> = {}): Join | null => (got ? { ...got, say: null, rings: [], take: null, ...j } : null);
+  const racked = got && !got.why && (isRack({ id }) || plain(id)) ? rackSay(build, got.part) : null; if (racked) return as({ say: racked });
   if (!plain(id)) return as();
   const g = neighbour(build, id, hit, ray, got?.part ?? null); if (!g) return as();
   const own = spots(build, id, g), c = crossing(ray, g);

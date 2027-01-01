@@ -1,6 +1,7 @@
 import type { Part } from './build.ts';
 import { defOf } from './build.ts';
 import { clamp } from './math.ts';
+import { stifled } from './cooling.ts';
 import { HP, KG, NM } from './units.ts';
 
 /**
@@ -14,6 +15,7 @@ const ROAD: Record<string, Power> = {
   hubmotor: { torque: 150, speed: 48, fade: 0.6, low: 1 },
   fastmotor: { torque: 570, speed: 126, fade: 0.6, low: 1 }, // still pulls at the speed where a V12 is done
   twinmotor: { torque: 3300, speed: 48, fade: 0.6, low: 1 },
+  racemotor: { torque: 300, speed: 190, fade: 0.6, low: 1 }, // little pull, and no end to its revs
   single: { torque: 24, speed: 85, fade: 0.2, low: 0.55 }, // small ones have to rev
   petrol: { torque: 205, speed: 75, fade: 0.2, low: 0.8 },
   four: { torque: 320, speed: 78, fade: 0.22, low: 0.7 },
@@ -23,7 +25,7 @@ const ROAD: Record<string, Power> = {
 };
 export interface Rated { part: Part; /** set to Full? */ road: boolean }
 export function rated(e: Rated): Power {
-  const s = defOf(e.part).engine!; return (e.road && ROAD[e.part.id]) || { torque: s.torque, speed: s.speed, fade: s.reversible ? 1 : 0.35, low: 1 };
+  const s = defOf(e.part).engine!; if (s.fan && stifled.has(e.part)) { const p = e.road ? ROAD[e.part.id] : s; return { torque: p.torque * s.fan, speed: p.speed, fade: e.road ? ROAD[e.part.id].fade : 1, low: 1 }; } return (e.road && ROAD[e.part.id]) || { torque: s.torque, speed: s.speed, fade: s.reversible ? 1 : 0.35, low: 1 };
 }
 /** The most it can push at this speed: engines that burn something have to rev before they pull. */
 export const reach = (p: Power, w: number) => p.torque * (p.low + (1 - p.low) * clamp(w / (p.speed * 0.45), 0, 1));

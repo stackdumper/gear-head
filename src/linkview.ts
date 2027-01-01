@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { V3 } from './math.ts';
 import { cross, dot, len, mul, norm, sub } from './math.ts';
 import type { PartSpec } from './build.ts';
-import { linkSide, pinAxis } from './link.ts';
+import { isFixed, linkSide, pinAxis } from './link.ts';
 import type { Machine } from './drivetrain.ts';
 import type { View } from './meshes.ts';
 
@@ -14,13 +15,16 @@ const v3 = (v: V3) => new THREE.Vector3(...v);
 /** Turns local X along d and local Z along n, as nearly as they allow. */
 const facing = (d: V3, n: V3) => { const y = norm(cross(n, d)), z = cross(d, y); return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(v3(d), v3(y), v3(z))); };
 
-/** A flat bar beside its two holes with a pin through each, or, when it has to swivel, a rod with a ball at each end. */
+/** A square plate against a stud, seen along X, and the four bolts that hold it. */
+const plate = new THREE.BoxGeometry(0.12, 0.88, 0.88), bolts = mergeGeometries([-0.32, 0.32].flatMap(y => [-0.32, 0.32].map(z => new THREE.CylinderGeometry(0.085, 0.085, 0.1, 6).rotateZ(Math.PI / 2).translate(0.1, y, z)))), X = new THREE.Vector3(1, 0, 0);
+
+/** A flat bar beside its two holes with a pin through each, or, when it has to swivel, a rod with a ball at each end. One with fixed ends is bolted to its studs by square plates that lie as the studs do. */
 export class LinkView {
-  group = new THREE.Group(); private bar: THREE.Mesh; private ends: THREE.Object3D[]; private pins: THREE.Object3D[][] = []; private side: number; private axis: V3 | null = null;
+  group = new THREE.Group(); private bar: THREE.Mesh; private ends: THREE.Object3D[]; private pins: THREE.Object3D[][] = []; private side: number; private axis: V3 | null = null; private firm: number | null = null;
   constructor(p: PartSpec, paint: THREE.Material) {
-    const a = pinAxis(p); this.side = linkSide(p); if (a !== null) { this.axis = [0, 0, 0]; this.axis[a] = 1; }
+    const a = pinAxis(p); this.side = linkSide(p); if (a !== null) { this.axis = [0, 0, 0]; this.axis[a] = 1; } if (isFixed(p)) this.firm = len(p.to!);
     this.bar = mesh(unit, paint, this.group);
-    this.ends = [0, 1].map(() => { const o = new THREE.Group(); this.group.add(o); if (a === null) mesh(ball, steel, o); else { mesh(eyeRing, paint, o); this.pins.push([mesh(pin, dark, o), mesh(cap, steel, o)]); } return o; });
+    this.ends = [0, 1].map(() => { const o = new THREE.Group(); this.group.add(o); if (this.firm) { mesh(plate, dark, o); mesh(bolts, steel, o); } else if (a === null) mesh(ball, steel, o); else { mesh(eyeRing, paint, o); this.pins.push([mesh(pin, dark, o), mesh(cap, steel, o)]); } return o; });
     this.rest(p);
   }
   /** Moves the bar to the side of its holes where there is room. */
@@ -28,11 +32,18 @@ export class LinkView {
   private rest(p: PartSpec) { this.lay([p.pos[0], p.pos[1] + 0.5, p.pos[2]], [p.pos[0] + p.to![0], p.pos[1] + p.to![1] + 0.5, p.pos[2] + p.to![2]]); }
   /** `a` and `b` are the centres of the studs it is pinned to, and `turn` how the piece at its first end is turned now. */
   lay(a: V3, b: V3, turn?: THREE.Quaternion) {
-    const v = sub(b, a), l = len(v) || 1, d = mul(v, 1 / l); let n: V3 = this.axis ?? (Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]); if (this.axis && turn) n = v3(this.axis).applyQuaternion(turn).toArray();
+    const v = sub(b, a), l = len(v) || 1, d = mul(v, 1 / l); let n: V3 = this.axis ?? (Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0]); if (this.axis && turn) n = v3(this.axis).applyQuaternion(turn).toArray(); if (this.firm) { this.bolt(a, d, l, n); return; }
     const q = facing(d, n), off = this.axis ? this.side * 0.6 : 0, cut = this.axis ? 0 : Math.min(0.5, l * 0.3); this.group.position.set(...a); this.group.quaternion.copy(q);
     this.bar.position.set(cut, 0, off); this.bar.scale.set(l - 2 * cut, this.axis ? 0.4 : 0.22, this.axis ? 0.2 : 0.22);
     this.ends.forEach((o, i) => o.position.set(i ? l - cut : cut, 0, off));
     for (const [rod, head] of this.pins) { rod.scale.z = this.side ? 0.75 : 1.1; rod.position.z = -this.side * 0.3; head.position.z = (this.side || 1) * 0.15; }
+  }
+  /** The plates lie flat on the side where the bar runs, or else on the faces that it comes out of. A bar that snapped keeps one of them. */
+  private bolt(a: V3, d: V3, l: number, n: V3) {
+    const beside = this.axis && this.side, k = d.map(Math.abs).indexOf(Math.max(...d.map(Math.abs))), out: V3 = [0, 0, 0]; if (beside) out.splice(0, 3, ...mul(this.axis!, this.side)); else out[k] = Math.sign(d[k]);
+    const q = facing(d, n), back = q.clone().invert(), cut = beside ? -0.24 : 0.5 / Math.abs(d[k]), off = beside ? this.side * 0.64 : 0, whole = l > this.firm! * 0.9; this.group.position.set(...a); this.group.quaternion.copy(q);
+    this.bar.position.set(cut, 0, off); this.bar.scale.set(l - (whole ? 2 : 1) * cut, 0.36, beside ? 0.2 : 0.36);
+    this.ends.forEach((o, i) => { const way = v3(i && !beside ? mul(out, -1) : out); o.visible = !i || whole; o.position.copy(way).multiplyScalar(0.52).applyQuaternion(back); o.position.x += i * l; o.quaternion.copy(back).multiply(new THREE.Quaternion().setFromUnitVectors(X, way)); });
   }
 }
 

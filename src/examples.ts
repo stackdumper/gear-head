@@ -12,6 +12,11 @@ const pair = (p: PartSpec) => [p, mirrored(p)];
 const chain = (x: number, y: number, z: number, dir: string, to: V3) => at('chain', x, y, z, dir, { to });
 const RED = 0, YELLOW = 1, GREEN = 2, BLUE = 3, CREAM = 4, DARK = 5, ORANGE = 6;
 
+/** A booster or a tank that stands upright, 15 long and so many studs thick, with its middle line here. */
+const thick = (id: string, x: number, y: number, z: number, wide: number, o: Opt) => at(id, x - (wide - 1) / 2, y, z + (wide - 1) / 2, 'y', { n: 15, wide, high: wide, ...o });
+/** Four fins round a rocket, so far from its middle. */
+const tail = (y: number, far: number, n: number, color: number) => [[1, 0, 2], [0, 1, 16], [-1, 0, 7], [0, -1, 21]].map(([x, z, rot]) => spec('fin', [x * far, y, z * far], rot, { n, color }));
+
 const buggy = (c: number) => [
   ...pair(at('beam', -4, 1, 2, 'x', { n: 9, color: c })),
   at('beam', 4, 1, -1, 'z', { n: 3, color: c }), at('beam', 2, 1, -1, 'z', { n: 3, color: DARK }), at('beam', -4, 1, -1, 'z', { n: 3, color: c }),
@@ -170,6 +175,15 @@ const SETS: { name: string; blurb: string; parts: PartSpec[]; show?: boolean }[]
     ...pair(at('beam', 1, 4, 1, 'x', { n: 3, color: GREEN })), at('beam', 2, 4, 0, 'x', { n: 5, color: DARK }), at('seat', 1, 4, 0, 'x', { color: YELLOW }),
     ...pair(at('lamp', 7, 1, 1)), at('wedge', 7, 1, 0, 'x', { color: YELLOW }), ...pair(at('beam', -6, 2, 2, 'x', { n: 4, color: CREAM })), ...pair(at('wedge', -2, 2, 2, 'x', { color: CREAM })),
   ] },
+  { name: 'Bullseye', show: true, blurb: 'A tank with a Gun sight. Press Space and look around with the mouse: the turret follows, and a click fires. Hold W and it keeps aiming while you drive.', parts: [
+    at('diff', -6, 1, 0), at('autobox', -3, 1, 0, '-x'), at('v8', -2, 1, 0), ...pair(at('beam', -6, 1, 2, 'x', { n: 15, color: BLUE })), ...pair(at('beam', -4, 0, 2, 'x', { n: 9, color: DARK })),
+    at('beam', 2, 1, -1, 'z', { n: 3, color: BLUE }), at('beam', 4, 1, -1, 'z', { n: 3, color: DARK }), at('beam', 6, 1, -1, 'z', { n: 3, color: DARK }), at('beam', 8, 1, -1, 'z', { n: 3, color: BLUE }),
+    ...pair(at('axle', -6, 1, 1, 'z', { n: 4 })), ...pair(at('gear16', -6, 1, 4, 'z')), ...pair(at('axle', 6, 1, 2, 'z', { n: 3 })), ...pair(at('wheelS', 6, 1, 4, 'z')),
+    ...[-4, -2, 0, 2, 4].flatMap(x => [...pair(at('spring', x, 0, 3, 'z')), ...pair(at('wheelS', x, 0, 4, 'z'))]), ...pair(at('track', -6, 1, 4, 'z', { to: [12, 0, 0], tune: 1 })),
+    at('slew', 4, 2, 0, 'y'), at('screw', 7, 2, 0, 'z'), at('emotor', 7, 2, 1, 'z', { channel: 'b', tune: 0 }), ...pair(at('lamp', 9, 1, 1)),
+    ...pair(at('beam', 2, 3, 1, 'x', { n: 4, color: CREAM })), ...pair(at('beam', 2, 3, 2, 'x', { n: 5, color: CREAM })), at('beam', 2, 4, -2, 'x', { n: 4, color: CREAM }), at('wedge', 6, 4, -2, 'x', { color: CREAM }), at('servo', 4, 4, -1, 'z', { channel: 'a', tune: 2 }), at('breech', 4, 4, 0), at('barrel', 6, 4, 0, 'x', { n: 4, color: RED }), at('sight', 4, 5, 0), at('seat', 4, 4, 2, 'x', { color: YELLOW }),
+    ...pair(at('beam', -6, 2, 2, 'x', { n: 5, color: CREAM })), ...pair(at('wedge', -1, 2, 2, 'x', { color: CREAM })),
+  ] },
   { name: 'Mallard Mk I', show: true, blurb: 'A fighter plane with a V8 in its nose. Hold W down the ramp, then R to climb. A and D bank into a turn.', parts: [
     at('v8', 6, 3, 0), at('propL', 9, 3, 0),
     ...pair(at('panel', -3, 3, 1, 'x', { up: 'z', n: 9, color: GREEN })), at('beam', 1, 4, 0, 'x', { n: 5, color: GREEN }), at('beam', -10, 4, 0, 'x', { n: 10, color: GREEN }), at('beam', -7, 3, 0, 'x', { n: 4, color: CREAM }),
@@ -180,6 +194,19 @@ const SETS: { name: string; blurb: string; parts: PartSpec[]; show?: boolean }[]
     at('flap', -10, 5, 0, 'y', { up: 'z', n: 3, color: RED }), at('flap', -9, 5, 0, 'y', { up: 'z', n: 3, color: GREEN }), at('wedge', -8, 5, 0, 'x', { color: GREEN }),
     ...pair(at('beam', 4, 1, 3, 'y', { n: 1, color: DARK })), ...pair(at('spring', 4, 0, 3, 'z')), ...pair(at('wheelS', 4, 0, 4, 'z')),
     at('beam', -9, 3, 1, 'y', { n: 1, color: DARK }), at('steer', -9, 2, 1, '-z'), at('wheelS', -9, 2, 0, 'z'),
+  ] },
+  { name: 'Dragonfly', show: true, blurb: 'Four propellers and a Flight controller. Press R to take off, steer with W, A, S and D, and let go: it stays where it is. Q and E fly sideways.', parts: [
+    at('beam', -3, 1, 0, 'x', { n: 7, color: BLUE }), ...[4, -4].map(x => at('beam', x, 1, -5, 'z', { n: 11, color: CREAM })), at('wedge', 5, 1, 0, 'x', { color: BLUE }), at('wedge', -5, 1, 0, '-x', { color: BLUE }), ...pair(at('beam', 0, 1, 1, 'x', { n: 2, color: BLUE })), ...pair(at('wedge', 2, 1, 1, 'x', { color: BLUE })), ...pair(at('wedge', -1, 1, 1, '-x', { color: BLUE })),
+    at('seat', 1, 2, 0, 'x', { color: YELLOW }), at('pilot', -1, 2, 0), ...pair(at('lamp', 5, 1, 1)), ...[4, -4].flatMap(x => [...pair(at('beam', x, 0, 4, 'y', { n: 1, color: DARK })), ...pair(at('emotor', x, 2, 5, 'y'))]), ...[4, -4].flatMap(x => [1, -1].map(s => at('propL', x, 4, 5 * s, 'y', { tune: x * s > 0 ? 6 : 7 }))),
+  ] },
+  { name: 'Swift', show: true, blurb: 'A small racing quad that pushes eight times its weight. Space, then 4 for Acro: hold W for throttle, and the mouse is the stick for rolls, flips and loops. 1 makes it stay where it is.', parts: [
+    ...[1, -1].map(x => at('beam', x, 0, -1, 'z', { n: 3, color: DARK })), at('beam', 0, 0, 0, 'x', { n: 1, color: DARK }), at('pilot', 0, 1, 0, 'x', { tune: 1 }), at('lamp', 1, 1, 0), at('wedge', -1, 1, 0, '-x', { color: ORANGE }),
+    ...[1, -1].flatMap(x => [1, -1].flatMap(s => [at('racemotor', x, 1, s, 'y'), at('propR', x, 2, s, 'y', { tune: x * s > 0 ? 0 : 1 })])),
+  ] },
+  { name: 'Pelican', show: true, blurb: 'Six propellers and a magnet, for errands by air. R takes off, C picks up and lets go. It even comes home on five.', parts: [
+    at('beam', -6, 4, 0, 'x', { n: 13, color: ORANGE }), ...[6, 0, -6].map(x => [at('beam', x, 4, 1, 'z', { n: 5, color: CREAM }), at('beam', x, 4, -5, 'z', { n: 5, color: CREAM })]).flat(), at('wedge', 7, 4, 0, 'x', { color: ORANGE }), at('wedge', -7, 4, 0, '-x', { color: ORANGE }),
+    at('seat', 3, 5, 0, 'x', { color: RED }), at('pilot', 0, 5, 0), at('lamp', 7, 4, 1), at('lamp', 7, 4, -1), at('beam', 0, 3, 0, 'x', { n: 1, color: DARK }), at('magnet', 0, 2, 0, '-y'), ...[6, -6].flatMap(x => pair(at('beam', x, 0, 4, 'y', { n: 4, color: DARK }))),
+    ...[6, 0, -6].flatMap((x, i) => [1, -1].flatMap(s => [at('emotor', x, 5, 5 * s, 'y'), at('propL', x, 7, 5 * s, 'y', { tune: (i % 2 ? -s : s) > 0 ? 6 : 7 })])),
   ] },
   { name: 'Meadow Express', show: true, blurb: 'Two steam engines turn a chain on each side. The wagon hangs on two free turntables, so it follows every bend and bump.', parts: [
     at('steam', 3, 4, 0), at('steam', 7, 4, 0), at('diff', 2, 4, 0), ...pair(at('sprocket24', 2, 4, 1, 'z')), ...pair(at('sprocket16', 1, 1, 1, 'z')), ...pair(chain(2, 4, 1, 'z', [-1, -3, 0])),
@@ -206,8 +233,46 @@ const SETS: { name: string; blurb: string; parts: PartSpec[]; show?: boolean }[]
       at('beam', s > 0 ? 2 : -4, 10 + 5 * t, 0, 'x', { n: 3, color: YELLOW }), at('beam', 5 * s, t > 0 ? 12 : 6, 0, 'y', { n: 3, color: YELLOW }), at('beam', 4 * s, 10 + 4 * t, 0, 'x', { n: 1, color: RED })])]),
     ...CABINS.flatMap(cabin),
   ] },
+  { name: 'First Rocket', blurb: 'A nozzle, a fuel tank, a nose, four fins and a parachute. Hold R and up it goes.', parts: [
+    at('nozzle', 0, 0, 0, 'y'), at('tank', 0, 1, 0, 'y', { n: 6, color: CREAM }), at('chute', 0, 7, 0, 'y'), at('nosecone', 0, 8, 0, 'y', { n: 2, color: RED }),
+    ...[[1, 0, 2], [0, 1, 16], [-1, 0, 2], [0, -1, 16]].map(([x, z, rot]) => spec('fin', [x, 1, z], rot, { color: RED })),
+  ] },
+  { name: 'Round the World', blurb: 'Made for orbit. X lights the boosters, and they light the next stage. When that is empty hold T, and after that Y. At 5,000 studs lean it halfway over with W. From then on the slip in the corner says when to stop, with H, and when to burn sideways.', parts: [
+    ...[0, 5, -5].flatMap(x => [0, 5, -5].map(z => thick('booster', x, 0, z, 5, { channel: 'x', color: x && z ? CREAM : RED }))), ...tail(1, 8, 3, RED),
+    at('hugenozzle', 0, 15, 0, 'y'), thick('widetank', 0, 18, 0, 5, { color: CREAM }), ...tail(18, 3, 3, RED), at('bignozzle', 0, 33, 0, 'y', { channel: 'b' }), thick('widetank', 0, 35, 0, 3, { color: CREAM }), ...tail(35, 2, 2, RED),
+    at('smallnozzle', 0, 50, 0, 'y', { channel: 'c' }), at('tank', 0, 51, 0, 'y', { n: 15, color: CREAM }), ...tail(51, 1, 1, RED), at('tank', 0, 66, 0, 'y', { n: 5, color: YELLOW }), at('pilot', 0, 71, 0, 'y'), at('chute', 0, 72, 0, 'y'), at('nosecone', 0, 73, 0, 'y', { color: RED }),
+  ] },
 ];
 
-export const EXAMPLES = SETS.map(({ name, blurb, parts, show }) => ({ name, blurb, parts, show, json: () => {
+// big wheels begin
+/** A plate, a block or whatever else has three sizes: along, up and across, from its rear lower left corner. */
+const body = (id: string, [x, y, z]: V3, [n, high, wide]: V3, color: number, dir = 'x') => at(id, x, y, z, dir, { n, high, wide, color });
+/** One end of a monster truck: a differential between two beams, and a hub far out on each side so that the big tyre can swing past the frame. */
+const monster = (x: number, hub: string) => [at('lockdiff', x, 0, 0, 'x', { channel: 'v', tune: 0 }), ...[x - 1, x + 1].map(k => at('beam', k, 0, -4, 'z', { n: 9, color: DARK })), ...pair(at('beam', x, 0, 4, 'z', { n: 1, color: DARK })), ...pair(at('axle', x, 0, 1, 'z', { n: 4 })), ...pair(at(hub, x, 0, 5, 'z')), ...pair(at('wheelX-mud', x, 0, 6, 'z')),
+  ...[x - 1, x + 1].map(k => at('beam', k, 1, -2, 'z', { n: 5, color: DARK }))];
+const BIG: typeof SETS = [
+  { name: 'Puddle Jumper', show: true, blurb: 'A monster truck on paddle tyres nine studs tall. Mud, ditches and parked wheels: it goes over all of them. X is low range, V locks the axles.', parts: [
+    ...monster(-7, 'spring'), ...monster(7, 'steer'), at('axle', -5, 0, 0, 'x', { n: 11 }), at('axle', -6, 0, 0, 'x', { n: 1 }), at('axle', 6, 0, 0, 'x', { n: 1 }), at('gear24', -5, 0, 0),
+    ...[-4, -3, -2, 2].map(x => at('beam', x, 1, -2, 'z', { n: 5, color: DARK })), ...pair(at('beam', -7, 2, 2, 'x', { n: 15, color: GREEN })),
+    at('v8', 1, 2, 0), at('autobox', 0, 2, 0, '-x'), at('lowrange', -3, 2, 0, '-x', { channel: 'x', tune: 1 }), at('gear8', -5, 2, 0),
+    ...pair(body('block', [-7, 3, 2], [11, 1, 1], GREEN)), body('plate', [-9, 4, -2], [7, 1, 5], GREEN), ...pair(body('block', [-9, 5, 2], [7, 1, 1], GREEN)), body('block', [-9, 5, -1], [1, 1, 3], GREEN),
+    body('block', [4, 3, -2], [5, 1, 5], GREEN), body('slope', [4, 4, -2], [5, 1, 5], GREEN), at('seat', -1, 4, 0, 'x', { color: YELLOW }), body('block', [-2, 4, -2], [1, 3, 5], GREEN), ...pair(body('block', [-1, 4, 2], [2, 1, 1], GREEN)),
+    ...pair(at('window', -1, 6, 2, 'x', { up: 'z', n: 2, wide: 2, color: GREEN })), body('plate', [-2, 7, -2], [3, 1, 5], CREAM), ...pair(at('lamp', 9, 3, 2)), at('beam', 9, 3, -1, 'z', { n: 3, color: DARK }),
+  ] },
+  { name: 'Quarry Hauler', show: true, blurb: 'Wheels thirteen studs tall, a load of boulders, and only one V8: gears do the rest. It starts in low range and crawls over nearly anything. X lets it run.', parts: [
+    // the back axle: the last 5 to 1 is beside the wheel, twice so that the teeth share it, and one axle goes through both, so no joint has to carry all that force
+    ...pair(at('beam', -9, 0, 3, 'y', { n: 4, color: YELLOW })), ...[-10, -9, -8].flatMap(x => [...pair(at('beam', x, 0, 6, 'y', { n: 4, color: YELLOW })), at('beam', x, 4, -6, 'z', { n: 13, color: YELLOW })]), at('beam', -9, 1, -2, 'z', { n: 5, color: YELLOW }), at('beam', -9, 2, -2, 'z', { n: 5, color: YELLOW }),
+    at('lockdiff', -9, 3, 0, 'x', { channel: 'v', tune: 0 }), ...pair(at('axle', -9, 3, 1, 'z', { n: 6 })), ...[4, 5].flatMap(z => [...pair(at('gear8', -9, 3, z, 'z')), ...pair(at('gear40', -9, 0, z, 'z'))]), ...pair(at('axle', -9, 0, 3, 'z', { n: 8 })), ...pair(at('wheelG', -9, 0, 7, 'z')),
+    // the front axle: beams on top of each other, and hubs at their ends
+    ...[8, 9, 10].flatMap(x => [0, 1, 2].map(y => (y < 2 && x !== 9 || y === 1 ? at('beam', x, y, -6, 'z', { n: 13, color: YELLOW }) : at('beam', x, y, -5, 'z', { n: 11, color: YELLOW })))), ...pair(at('steer', 9, 0, 6, 'z')), ...pair(at('wheelG', 9, 0, 7, 'z')),
+    ...pair(at('beam', -9, 3, 2, 'x', { n: 15, color: YELLOW })), ...pair(at('beam', 6, 3, 2, 'x', { n: 5, color: YELLOW })), ...pair(at('beam', 5, 3, 3, 'x', { n: 6, color: YELLOW })), ...pair(at('beam', 5, 4, 3, 'x', { n: 6, color: YELLOW })), at('beam', 10, 3, -1, 'z', { n: 3, color: YELLOW }), ...pair(at('beam', -7, 4, 2, 'x', { n: 2, color: YELLOW })), ...pair(at('beam', -5, 4, 2, 'x', { n: 15, color: YELLOW })),
+    ...[-5, -3, -1, 1, 3, 5].map(x => at('beam', x, 2, -2, 'z', { n: 5, color: DARK })), at('v8', 1, 3, 0), at('autobox', 0, 3, 0, '-x'), at('lowrange', -3, 3, 0, '-x', { channel: 'x', tune: 0 }), at('axle', -8, 3, 0, 'x', { n: 4 }),
+    body('plate', [-10, 5, -5], [13, 1, 11], YELLOW), ...pair(body('block', [-10, 6, 5], [13, 3, 1], YELLOW)), body('block', [2, 6, -4], [1, 3, 9], YELLOW), body('block', [-10, 6, -4], [1, 1, 9], YELLOW),
+    ...([[-8, -4, 4, 3], [-8, 0, 3, 2], [-4, -2, 5, 4], [-5, 2, 3, 2], [-1, 2, 3, 3], [-4, -4, 2, 2]] as const).flatMap(([x, z, n, high]) => body('dome', [x, 6, z], [n, high, n === 5 ? 4 : 2], DARK)),
+    body('plate', [3, 5, -3], [7, 1, 7], YELLOW), at('seat', 7, 6, 0, 'x', { color: BLUE }), ...pair(at('window', 5, 7, 3, 'x', { up: 'z', n: 5, wide: 2, color: YELLOW })), at('window', 9, 6, -2, 'z', { up: 'x', n: 5, wide: 2, color: YELLOW }), body('plate', [3, 8, -3], [8, 1, 7], YELLOW), ...pair(at('lamp', 10, 5, 2)),
+  ] },
+];
+// big wheels end
+export const EXAMPLES = [...SETS, ...BIG].map(({ name, blurb, parts, show }) => ({ name, blurb, parts, show, json: () => {
   const b = new Build(); b.name = name; b.place(parts); return b.serialize();
 } }));

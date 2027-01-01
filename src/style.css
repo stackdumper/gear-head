@@ -90,6 +90,8 @@
   kbd { @apply inline-block min-w-20 rounded-key border-[1.5px] border-b-3 border-ink bg-paper px-5 pt-4 pb-3 text-center text-key leading-none font-semibold; }
 }
 
+@keyframes cheer { 50% { background: var(--color-yellow); transform: scale(1.04); } }
+
 /* What is used in several places, or has parts and states of its own. Utilities on the element win over all of this. */
 @layer components {
   canvas.view { @apply fixed inset-0 size-full touch-none outline-none; }
@@ -155,6 +157,14 @@
     .toast & { @apply pointer-events-auto mx-auto mt-7 mb-2 max-w-330 before:mb-4 before:block before:text-base before:font-semibold before:content-['How_much_should_parts_take?']; }
     .toast & .btn.on { @apply bg-ink text-white; }
   }
+  .company {
+    .readout & { @apply before:content-['Runaway_robots']; }
+  }
+  .robotmark:has(~ .veil) { @apply hidden; }
+  .robotmark {
+    @apply pointer-events-none top-0 left-0 z-4 flex items-center gap-7 px-9 py-4 text-md whitespace-nowrap; .needle { @apply bg-lift; } &.cross .needle { @apply bg-red; } .needle[hidden] { @apply hidden; }
+    .who { @apply relative flex items-center gap-7; } .pips { @apply flex gap-2; i { @apply block size-9 rounded-full border-2 border-ink; background: currentColor; } } .health { @apply absolute -bottom-3 left-0 h-3 rounded-full; } &.inside { @apply px-7 py-1 text-sm; } &.aims { @apply border-red bg-red text-white; .needle { @apply bg-white; } }
+  }
   .tabs .toughchip { @apply mr-9 mb-4 min-h-30 bg-paper px-9 py-1 whitespace-nowrap; }
   /* turning on every axis: in columns, or close together in rows under the pad that moves the machine */
   .turns {
@@ -186,9 +196,19 @@
   .hud:has(.veil) .toast { @apply top-auto bottom-26; }
   .hud:has(.linebox:not([hidden])) .toast { @apply top-172; }
   .readout { @apply top-62 left-14 w-244; }
+  .rocketcard { @apply absolute top-62 left-14 w-244; p { @apply mt-6 leading-small; } small { @apply block text-sm text-muted; } }
+  .orbitcard { &.now { @apply bg-yellow; } &.good h2 { @apply text-[#1f6b39]; } &.party { animation: cheer 0.7s ease-in-out 5; } @media (prefers-reduced-motion: reduce) { &.party { animation: none; } } }
+  .hud:has(.orbitcard:not([hidden])) { .readout { @apply left-296; } > .sheet.top-14.left-14:not(.orbitcard) { @apply hidden; } }
+  .rocketrow { @apply flex items-baseline gap-10; span { @apply flex-1; } b { @apply min-w-60 text-right whitespace-nowrap tabular-nums; } }
+  .note:not([hidden]) ~ .rocketcard { top: var(--under, 134px); }
+  .hud:has(.readout:not([hidden]):not(.empty)) .rocketcard { @apply left-272; }
+  .hud.flying .rocketcard, .hud:has(.page:not([hidden])) .rocketcard, .hud:has(.veil) .rocketcard { @apply hidden; }
   .readout.out { @apply top-78 right-14 left-auto w-272; }
   .readout.empty { @apply hidden; }
+  .mudcard { @apply right-14 bottom-14 w-272 max-desk:bottom-210 max-desk:w-220; }
   .note:not([hidden]) ~ .readout:not(.out) { top: var(--under, 134px); } /* set in ui.ts */
+  .dash { transition: opacity 0.5s; }
+  .onboard .dash { @apply pointer-events-none opacity-0; } /* set in fpv.ts */
   .hud:has(.page:not([hidden])) .readout:not(.out) { @apply top-78 right-14 left-auto; }
   .hud:has(.page:not([hidden])):has(.side:not([hidden])) .readout:not(.out) { @apply hidden; }
 }

@@ -7,5 +7,7 @@ export const rpm = (w: number) => `${thousands(calm(Math.abs(w) * RPM))} RPM`;
 export const torque = (t: number) => `${thousands(calm(Math.abs(t) * NM))} N m`;
 export const power = (p: number) => { const x = Math.abs(p) * HP; return `${x < 9.95 ? x.toFixed(1) : thousands(x)} hp`; };
 export const weight = (m: number) => `${thousands(m * KG)} kg`;
+/** A push in a straight line: a unit of it is 12.5 newtons. */
+export const push = (f: number) => `${thousands(calm(f * 12.5))} N`;
 /** Driving speed. To show km/h instead, set `each` to 1.8 and `name` to km/h: nothing else needs to change. */
 export const SPEED = { each: 1, name: 'studs/s' };

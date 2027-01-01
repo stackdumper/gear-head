@@ -1,5 +1,5 @@
 import type { V3 } from './math.ts';
-import { LINK, ROAD, groundAt } from './world.ts';
+import { LINK, ROAD, TURN, groundAt } from './world.ts';
 
 /** Where the lap line crosses the lane: a clear straight, out of the way of errands and take-offs. */
 export const START = 54;
@@ -8,7 +8,7 @@ export const LINE = (() => { const [x, z] = ROAD[START], [u, w] = ROAD[START + 1
 export const ARCH: V3[] = [-1, 1].map(s => { const x = LINE.x - LINE.dz * LINE.half * s, z = LINE.z + LINE.dx * LINE.half * s; return [x, groundAt(x, z), z]; });
 
 /** The way round, taking the bend instead of the ramp. */
-export const CIRCUIT: [number, number][] = [...ROAD.slice(START, 297), ...LINK, ...ROAD.slice(29, START)];
+export const CIRCUIT: [number, number][] = [...ROAD.slice(START, TURN.from), ...LINK, ...ROAD.slice(TURN.to, START)];
 
 export type LapEvent = { kind: 'start' } | { kind: 'lap'; time: number } | { kind: 'left' } | null;
 const turn = (d: number) => ((d + N * 1.5) % N) - N / 2;

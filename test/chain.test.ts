@@ -143,7 +143,7 @@ test('a gear changes size where it stands, with its chain, in one undo step', ()
   assert.match(c.regear([c.parts[1].uid], 'gear40')!, /room/); assert.equal(c.serialize(), now); assert.match(c.regear([c.parts[3].uid], 'gear16')!, /one size/); assert.match(c.regear([c.parts[1].uid], 'sprocket16')!, /one size/);
   const d = make(spec('gear8', [0, 5, 0], z), spec('gear8', [5, 5, 0], z), link([0, 5, 0], [5, 0, 0])); assert.match(d.regear(d.parts.slice(0, 2).map(p => p.uid), 'gear40')!, /room|close|turn each other/); assert.equal(d.parts.length, 3);
   const old = make(spec('sprocket8', [0, 5, 0], z), spec('sprocket24', [6, 5, 0], z), run); assert.equal(old.regear([old.parts[0].uid], 'sprocket16'), null); near(ratio(old, 0, 1), 2 / 3);
-  assert.deepEqual(sizesOf('gear16'), ['gear8', 'gear16', 'gear24', 'gear40']); assert.deepEqual(sizesOf('bevel16'), []); assert.deepEqual(sizesOf('beam'), []);
+  assert.deepEqual(sizesOf('gear16'), ['gear8', 'gear16', 'gear24', 'gear32', 'gear40', 'gear48']); assert.deepEqual(sizesOf('bevel16'), []); assert.deepEqual(sizesOf('beam'), []);
 });
 test('teeth sit between the links at both ends, also when a gear in the train meshes as well', () => {
   const b = make(spec('gear24', [0, 5, 0], z), spec('gear8', [-2, 5, 0], face('-z')), spec('gear16', [7, 6, 0], z), spec('gear16', [9, 6, 0], z), link([7, 6, 0], [-7, -1, 0])), m = compile(b.parts), phase = alignTeeth(b.parts, m.chains), c = m.chains[0];

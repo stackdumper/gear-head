@@ -14,8 +14,8 @@ import { RAPIER, start } from './util.ts';
 
 const ENGINES = PART_LIST.filter(p => p.engine).map(p => p.id), up = (s: ReturnType<typeof start>) => qrot(s.main().q, [0, 1, 0])[1];
 
-test('eleven engines from about 10 to about 800 horsepower, and every step up costs weight', () => {
-  assert.equal(ENGINES.length, 11); for (const old of ['emotor', 'petrol', 'v8', 'steam']) assert.ok(ENGINES.includes(old));
+test('twelve engines from about 10 to about 800 horsepower, and every step up costs weight', () => {
+  assert.equal(ENGINES.length, 12); for (const old of ['emotor', 'petrol', 'v8', 'steam']) assert.ok(ENGINES.includes(old));
   for (const row of [['emotor', 'bigmotor'], ['hubmotor', 'fastmotor', 'twinmotor'], ['single', 'petrol', 'four', 'v8', 'v12']]) for (let i = 1; i < row.length; i++) { const [a, b] = [figures(row[i - 1]), figures(row[i])]; assert.ok(b.hp > a.hp * 1.4 && b.nm > a.nm && b.kg > a.kg, `${row[i]} over ${row[i - 1]}`); }
   const hp = ENGINES.map(id => figures(id).hp); assert.ok(Math.min(...hp) >= 8 && Math.min(...hp) <= 16, `${hp}`); assert.ok(Math.max(...hp) > 700 && Math.max(...hp) < 900, `${hp}`);
   for (const id of ENGINES) assert.equal(figures(id).kg, Math.round(PARTS[id].mass * 25));
@@ -59,6 +59,6 @@ test('an engine gives what its card says on any shafts, and Steady is a setting 
   const run = (tune: number, gears: boolean) => { const b = new Build(), z = face('z'), y = face('y'); b.place([spec('beam', [0, 0, 2], y, { n: 6 }), spec('petrol', [0, 4, 0], z, { tune }), spec('axle', [0, 4, 2], z, { n: 3 })]); if (gears) b.place([spec('beam', [3, 0, 2], y, { n: 6 }), spec('beam', [1, 0, 2], face('x'), { n: 2 }), spec('axle', [3, 4, 2], z, { n: 3 }), spec('gear40', [0, 4, 3], z), spec('gear8', [3, 4, 3], z)]); const s = new Sim(RAPIER); s.spawn(compile(b.parts), [0, 0.03, 0]); for (let i = 0; i < 1200; i++) s.step({ ...idle(), drive: 1 }); return Math.max(...s.drive!.speeds().map(Math.abs)) * RPM; };
   const top = figures('petrol').rpm, slow = figures('petrol', false).rpm; assert.ok(slow < top / 2); for (const [tune, want] of [[0, top], [1, slow]]) { const bare = run(tune, false), up = run(tune, true); assert.ok(Math.abs(bare / want - 1) < 0.06, `${bare} against ${want}`); assert.ok(Math.abs(up / want / 5 - 1) < 0.08, `five times ${want}, got ${up}`); }
   const bare = (parts: PartSpec[]) => { const b = new Build(); b.place(parts); const d = JSON.parse(b.serialize()); for (const p of d.parts) if (PARTS[p[0]].engine) p.length = 9; const o = new Build(); o.load(JSON.stringify(d)); return o; };
-  for (const e of EXAMPLES) assert.equal(bare(e.parts).serialize().replace(/"name":"[^"]*"/, ''), e.json().replace(/"name":"[^"]*"/, ''), `${e.name}: an old save gets the settings the example has now`);
+  for (const e of EXAMPLES) if (e.name !== 'Bullseye') /* newer than Steady, and its turret runs at full on purpose */ assert.equal(bare(e.parts).serialize().replace(/"name":"[^"]*"/, ''), e.json().replace(/"name":"[^"]*"/, ''), `${e.name}: an old save gets the settings the example has now`);
   assert.equal(bare([spec('petrol', [0, 1, 0], face('x')), spec('gear40', [2, 1, 0], face('x'))]).parts[0].tune, 0, 'gears for speed run at full');
 });
