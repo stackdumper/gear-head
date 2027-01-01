@@ -12,7 +12,9 @@ import type { Hit, Ray } from './placement.ts';
 import { pick } from './placement.ts';
 import type { Turn } from './turning.ts';
 import { pinFor, quarterTurns, stand, staysUp, turnOfKey, turnOnce } from './turning.ts';
-import { h, turnPad } from './ui.ts';
+import { h, key } from './panel.ts';
+import type { Icon } from './panel.ts';
+import { turnPad } from './ui.ts';
 
 /** What this needs from the rest of the game. */
 export interface Around {
@@ -28,7 +30,7 @@ interface Hand { move: boolean; uids: number[]; g: Group; q: number; grab: V3; c
 
 /** Choosing several parts, or all of them, and moving, turning, copying or removing them as one. */
 export class Moving {
-  private e: Around; private chosen = new Set<number>(); private shown = ''; private mark: Double; private one: Double; private two: Double; private joins: Joins; private box = h('div', { className: 'pointer-events-none rounded-bar border-2 border-yellow bg-yellow/18', hidden: true }); private away = false;
+  private e: Around; private chosen = new Set<number>(); private shown = ''; private mark: Double; private one: Double; private two: Double; private joins: Joins; private box = h('div', { className: 'pointer-events-none rounded-bar border-2 border-marker bg-marker/18', hidden: true }); private away = false;
   private hand: Hand | null = null; private drag: { x: number; y: number; moved: boolean } | null = null; private pivot: { axis: number; at: V3 } | null = null; /** turns made so far, for the way back */ private trail: { q: number; rise: number; who: string; version: number }[] = []; private told = false; private round = 0;
   constructor(root: HTMLElement, e: Around) {
     this.e = e; this.mark = new Double(e.bench, true); this.one = new Double(e.bench, false); this.two = new Double(e.bench, false); this.joins = new Joins(e.bench); this.mark.colour('#ffc22e', 0.55, 0.2, 0.72); root.append(this.box);
@@ -261,17 +263,16 @@ export class Moving {
   }
   private card(g: Group): Node[] {
     const n = g.own.filter(p => defOf(p).layer !== 'link').length, name = g.whole ? 'Whole machine' : n === 1 ? defOf(g.own[0]).name : `${n} parts`;
-    const b = (label: string, title: string, f: () => void, more = '') => h('button', { className: `btn${more}`, title, 'aria-label': title, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); f(); } }, label), row = (...k: Node[]) => h('div', { className: 'row' }, ...k);
-    if (this.hand) return [h('h2', {}, name), h('p', {}, this.hand.move ? 'In your hand. Click where it should go.' : 'A copy is in your hand. Click where it should go, as often as you like.'), turnPad((t, back) => this.turnHand(t, back)), row(b('Put it back', 'Let go (Esc)', () => this.putDown()))];
-    const arrow = (way: Way, sign: string, title: string) => b(sign, `${title} (Shift and ${{ away: 'W', near: 'S', left: 'A', right: 'D' }[way]})`, () => this.slide(way), PAD);
-    return [h('h2', {}, name), h('p', {}, g.whole ? 'Everything moves as one, chains and all.' : g.twins.length ? 'Mirror is on, so the other side does the same.' : 'These move as one.'),
-      h('div', { className: 'mb-6 grid grid-cols-[1fr_1fr] gap-6' }, b('Up', 'Up (U)', () => this.nudge([0, 1, 0]), LIFT), b('Down', 'Down (J)', () => this.nudge([0, -1, 0]), LIFT)),
-      h('div', { className: 'pad mb-9 grid grid-cols-[repeat(3,1fr)] gap-4' }, b('↺', 'Spin it round (R)', () => this.turn('spin'), SPIN), arrow('away', '▲', 'Away from you'), b('↻', 'Spin it back (Shift and R)', () => this.turn('spin', true), SPIN), arrow('left', '◀', 'Left'), arrow('near', '▼', 'Towards you'), arrow('right', '▶', 'Right')),
+    const row = (...k: Node[]) => h('div', { className: 'row mt-9' }, ...k), says = (t: string) => h('p', { className: 'says' }, t);
+    if (this.hand) return [h('h2', {}, name), says(this.hand.move ? 'In your hand. Click where it should go.' : 'A copy is in your hand. Click where it should go, as often as you like.'), turnPad((t, back) => this.turnHand(t, back)), row(key('Put it back', 'Let go (Esc)', () => this.putDown(), { cap: 'Esc' }))];
+    const at = (pic: Icon, title: string, f: () => void) => key(title, '', f, { bare: true, icon: pic, className: 'min-h-36 w-auto' }), arrow = (way: Way, title: string) => at(({ away: 'up', near: 'down', left: 'left', right: 'right' } as const)[way], `${title} (Shift and ${{ away: 'W', near: 'S', left: 'A', right: 'D' }[way]})`, () => this.slide(way));
+    return [h('h2', {}, name), says(g.whole ? 'Everything moves as one, chains and all.' : g.twins.length ? 'Mirror is on, so the other side does the same.' : 'These move as one.'),
+      h('div', { className: 'mt-9 grid grid-cols-[1fr_1fr_1fr_4px_70px] gap-4' }, at('there', 'Spin it round (R)', () => this.turn('spin')), arrow('away', 'Away from you'), at('back', 'Spin it back (Shift and R)', () => this.turn('spin', true)), h('i', {}), key('Up', 'Up (U)', () => this.nudge([0, 1, 0]), { cap: 'U', className: 'px-4' }),
+        arrow('left', 'Left'), arrow('near', 'Towards you'), arrow('right', 'Right'), h('i', {}), key('Down', 'Down (J)', () => this.nudge([0, -1, 0]), { cap: 'J', className: 'px-4' })),
       turnPad((t, back) => this.turn(t, back), undefined, ['tip', 'roll']),
-      row(b('Pick up', 'Carry it with the mouse (G)', () => this.take(true)), b('Copy', 'Take another one like it (F)', () => this.take(false)), b('Remove', 'Take it off (X)', () => this.remove())),
-      h('p', { className: 'more' }, 'Shift-click adds a part or leaves it out. Shift-drag draws a box round several.'),
-      row(...(g.whole ? [] : [b('Add what it touches', 'Also choose the parts next to these', () => this.wider()), b('Whole machine', 'Choose everything (⌘A)', () => this.all())]), b('Done', 'Let go (Esc)', () => this.letGo()))];
+      row(key('Pick up', 'Carry it with the mouse (G)', () => this.take(true)), key('Copy', 'Take another one like it (F)', () => this.take(false)), key('Remove', 'Take it off (X)', () => this.remove(), { danger: true })),
+      row(...(g.whole ? [] : [key('Add what it touches', 'Also choose the parts next to these', () => this.wider()), key('Whole machine', 'Choose everything (⌘A)', () => this.all())]), key('Done', 'Let go (Esc)', () => this.letGo(), { cap: 'Esc' })),
+      h('p', { className: 'says mt-9 text-label' }, 'Shift-click adds a part or leaves it out. Shift-drag draws a box round several.')];
   }
 }
-const LIFT = ' min-h-42 bg-yellow text-2xl hover:bg-yellow-light', PAD = ' min-h-34 px-0 py-3 leading-none', SPIN = ' min-h-34 px-0 py-3 text-sign leading-none';
 type Way = 'away' | 'near' | 'left' | 'right';

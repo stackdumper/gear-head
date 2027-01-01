@@ -4,7 +4,7 @@ import { clamp } from './math.ts';
 import type { Build, Mid } from './build.ts';
 import { BOUNDS, cells, defOf } from './build.ts';
 import type { Hit, Ray } from './placement.ts';
-import { h } from './ui.ts';
+import { h, hang, key, latch } from './panel.ts';
 
 /** The nearest place for the line: the middle of a stud, or halfway between two. */
 export const snapLine = (axis: 0 | 2, at: number) => { const most = axis ? BOUNDS.z : BOUNDS.x; return clamp(Math.round(at * 2) / 2, -most, most) + 0; };
@@ -34,7 +34,7 @@ export interface LineHooks {
 /** The yellow line that Mirror copies across, with a grip at each end, and the row of buttons that moves it. */
 export class MirrorLine {
   private e: LineHooks; private o = new THREE.Group(); private bar: THREE.Mesh; private grips: THREE.Mesh[]; private drag: { mid: Mid; x: number; y: number; moved: boolean } | null = null; private lit = false; private key = '';
-  readonly button: HTMLButtonElement; readonly row: HTMLElement; private says = h('span', { className: 'basis-full text-sm leading-tight' });
+  readonly button: HTMLButtonElement; readonly row: HTMLElement; private says = h('p', { className: 'says min-h-[2.6em] text-label' });
   constructor(root: HTMLElement, e: LineHooks) {
     this.e = e; const paint = () => new THREE.MeshBasicMaterial({ color: '#ffc22e', transparent: true });
     this.bar = new THREE.Mesh(new THREE.BoxGeometry(1, 0.02, 1), paint());
@@ -42,12 +42,14 @@ export class MirrorLine {
     const arrow = new THREE.ExtrudeGeometry(s, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2), dark = new THREE.MeshBasicMaterial({ color: '#17222b' });
     this.grips = [0, 1].map(() => { const g = new THREE.Mesh(arrow, paint()), rim = new THREE.Mesh(arrow, dark); rim.scale.set(1.18, 0.75, 1.3); rim.position.y = 0.0175; g.add(rim); return g; });
     this.o.add(this.bar, ...this.grips); e.bench.add(this.o);
-    const b = (label: string, title: string, f: () => void) => h('button', { className: 'btn', title, 'aria-label': title, onclick: (v: Event) => { (v.currentTarget as HTMLElement).blur(); f(); } }, label), to = (m: Mid) => { e.set(m); e.click(); };
-    this.button = b('⇆', 'Move the line that Mirror copies across', () => { this.row.hidden = !this.row.hidden; this.update(true); }); this.button.classList.add('-ml-4', 'px-9');
-    this.row = h('div', { className: 'linebox sheet top-64 left-474 flex max-w-[min(506px,100vw-474px-262px)] flex-wrap items-center gap-6 px-9 py-6', hidden: true }, h('b', {}, 'Mirror line'), b('◀', 'Half a stud to the left', () => to(this.step(-1))), b('▶', 'Half a stud to the right', () => to(this.step(1))),
-      b('Turn it', 'Along the bench, or across it', () => to(centreLine(e.build, e.build.mid.axis ? 0 : 2))), b('Centre on machine', 'Put it in the middle of what you built', () => to(centreLine(e.build, e.build.mid.axis))), b('Bench middle', 'Back to where it usually is', () => to({ axis: 2, at: 0 })), this.says);
+    const to = (m: Mid) => { e.set(m); e.click(); };
+    this.button = key('Mirror line', 'Move the line that Mirror copies across', () => this.open(!!this.row.hidden), { bare: true, icon: 'line' });
+    this.row = h('div', { className: 'linebox plate panel z-5', hidden: true, role: 'group', 'aria-label': 'Mirror line' }, h('h2', { className: 'mb-4' }, 'Mirror line'), this.says,
+      h('div', { className: 'row mt-9' }, key('Half a stud to the left', '', () => to(this.step(-1)), { bare: true, icon: 'left' }), key('Half a stud to the right', '', () => to(this.step(1)), { bare: true, icon: 'right' }), key('Turn it', 'Along the bench, or across it', () => to(centreLine(e.build, e.build.mid.axis ? 0 : 2)))),
+      h('div', { className: 'row mt-5' }, key('Centre on machine', 'Put it in the middle of what you built', () => to(centreLine(e.build, e.build.mid.axis))), key('Bench middle', 'Back to where it usually is', () => to({ axis: 2, at: 0 }))));
     root.append(this.row);
   }
+  private open(on: boolean) { this.row.hidden = !on; this.update(true); if (on) hang(this.row, this.button); }
   private get mid() { return this.drag?.mid ?? this.e.build.mid; }
   get objects(): THREE.Object3D[] { return [this.o]; }
   get paint() { return this.bar.material as THREE.Material; }
@@ -69,13 +71,13 @@ export class MirrorLine {
     this.update(); this.e.tip(lineSays(this.e.build, d.mid)); return true;
   }
   /** Nothing on the bench changes until the line is let go. A click without a drag shows the buttons. */
-  up(): boolean { const d = this.drag; if (!d) return false; this.drag = null; this.e.tip(null); if (!d.moved) this.row.hidden = false; else if (d.mid.at !== this.e.build.mid.at) { this.e.set(d.mid); this.e.click(); } this.update(true); return true; }
+  up(): boolean { const d = this.drag; if (!d) return false; this.drag = null; this.e.tip(null); if (!d.moved) this.open(true); else if (d.mid.at !== this.e.build.mid.at) { this.e.set(d.mid); this.e.click(); } this.update(true); return true; }
   stop() { this.drag = null; this.update(true); }
 
   /** Every frame. */
   update(again = false) {
     const on = this.e.on(), m = this.mid, k = `${on}${m.axis}|${m.at}|${this.e.build.version}`; if (k === this.key && !again) return; this.key = k;
-    this.o.visible = on; this.button.hidden = !on; if (!on) this.row.hidden = true; this.button.classList.toggle('on', !this.row.hidden); this.button.setAttribute('aria-expanded', String(!this.row.hidden)); if (!on) return;
+    this.o.visible = on; this.button.hidden = !on; if (!on) this.row.hidden = true; latch(this.button, !this.row.hidden); this.button.setAttribute('aria-expanded', String(!this.row.hidden)); if (!on) return;
     const usual = m.axis === 2 && !m.at && !this.drag && !this.lit; this.bar.scale.set(m.axis ? BOUNDS.x * 2 + 2 : 0.09, 1, m.axis ? 0.09 : BOUNDS.z * 2 + 2); this.bar.position.set(m.axis ? 0 : m.at, 0.03, m.axis ? m.at : 0); (this.bar.material as THREE.MeshBasicMaterial).opacity = usual ? 0.55 : 1;
     this.ends(m).forEach((c, i) => { const g = this.grips[i]; g.position.set(c[0], 0.05, c[2]); g.rotation.y = m.axis ? Math.PI / 2 : 0; g.scale.setScalar(this.lit || this.drag ? 1.45 : 1.1); });
     if (!this.row.hidden) this.says.textContent = lineSays(this.e.build, m);

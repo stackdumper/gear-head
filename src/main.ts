@@ -52,7 +52,8 @@ import { TrailView } from './trailview.ts';
 import { Quality } from './quality.ts';
 import { Sound } from './audio.ts';
 import { VolumeView } from './volumeview.ts';
-import { CATS, UI, h as el, sizeRows, trayOf, tuneRow, turnPad, tyreRow } from './ui.ts';
+import { h as el } from './panel.ts';
+import { CATS, UI, about, sizeRows, trayOf, tuneRow, turnPad, tyreRow } from './ui.ts';
 import { EXAMPLES } from './examples.ts';
 import { orbitLines } from './orbit.ts';
 import { COGS, GOAL, JOBS, benchGap, floorAt, frame as origin, groundAt } from './world.ts';
@@ -240,9 +241,9 @@ const ui = new UI(app, {
   again: () => { errands.restart(sim); keep('errands', []); }, switches: () => settings.list(),
 }, thumbs, sound.on);
 const strains = new StrainView(ui.root); let strain: Strain | null = null, broke: { first: Broken; at: number; more: number; dead?: boolean } | null = null; // how hard everything is loaded, while driving
-const card = new ErrandCard(ui.root, { next: () => errands.next(), back: () => sendBack(), idea });
-const mudcard = new MudCard(ui.root), trailcard = new TrailCard(ui.root), trail = new TrailRun(), trailTimes = tidyTrails(store('trails', {}));
-const ridgecard = new RidgeCard(ui.root), climb = new RidgeRun(), climbs = tidyRidge(store('ridge', {})); let camp = store<{ world: number; trial: number } | null>('camp', null);
+const card = new ErrandCard(ui.sideA, ui.stack, { next: () => errands.next(), back: () => sendBack(), idea });
+const mudcard = new MudCard(ui.sideB), trailcard = new TrailCard(ui.sideA), trail = new TrailRun(), trailTimes = tidyTrails(store('trails', {}));
+const ridgecard = new RidgeCard(ui.sideA), climb = new RidgeRun(), climbs = tidyRidge(store('ridge', {})); let camp = store<{ world: number; trial: number } | null>('camp', null);
 const visited = new Set(store<string[]>('places', []).filter?.(x => typeof x === 'string') ?? []); let clockwork = 0; scenery.been = p => visited.has(`${world_()}:${p.id}`);
 const runaways = new Runaways(ui, scene, sound, fx, keep, store);
 const atlas = new Atlas(ui, { change: changeWorld, robots: { dots: box => runaways.dots(box), near: (x, z, r) => runaways.near(x, z, r), steps: () => runaways.steps() }, been: p => visited.has(`${world_()}:${p.id}`), marks: () => ridgeSite() ? TRIALS.map(t => { const [x, z] = fromRidge(...t.flag); return { x, z, name: t.name, done: !!climbs[t.id] }; }) : [], machine: () => { if (!driving) return null; const { p, q } = sim.pose(machine.main), f = qrot(q, sim.forward()); return { ...placeOf(p[0], p[2]), yaw: Math.atan2(-f[2], f[0]) }; } });
@@ -252,7 +253,7 @@ async function changeWorld(n: number, style: number) {
   const mine = ++bound, hello = document.getElementById('hello')!.classList; if (driving) stopDriving(); hello.remove('gone'); const made = await ahead(n, style); await maps(); if (mine !== bound) return; if (driving) stopDriving();
   setWorld(n, style, made); void maps(); keep('world', n); keep('style', style); atlas.goal = null; scenery.renew(); requestAnimationFrame(() => requestAnimationFrame(() => hello.add('gone'))); ui.toast(worldName(), 'A different land lies round the meadow now');
 }
-const guide = new Guide(ui.root, bench, build, thumbs, { place: placeStep, leave: () => { guide.stop(); keep('booklet', null); notes(); } });
+const guide = new Guide(ui.sideA, bench, build, thumbs, { place: placeStep, leave: () => { guide.stop(); keep('booklet', null); notes(); } });
 
 const moving = new Moving(ui.root, {
   build, bench, mouse: { get x() { return mouse.x; }, get y() { return mouse.y; }, get inside() { return mouse.inside; } }, mirror: () => mirror, views: () => views, ray: () => spot(mouse), yaw: () => view.yaw, tool: () => !!tool.id, holding: () => !!held?.move,
@@ -261,11 +262,11 @@ const moving = new Moving(ui.root, {
   panel: kids => { if (kids) ui.panel(kids); else showSelection(); }, all: on => ui.whole(on), flipped: () => onward(view.pitch) < 0,
 });
 const spins = store<Record<string, number>>('spins', {});
-const readouts = new Readouts(ui.root, { build, bench, scene, camera, machine: () => (driving ? sim.m! : machine), drive: () => (driving ? sim.drive! : drive), sim: () => sim, driving: () => driving, ray: () => { if (!mouse.inside || press) return null; const r = spot(mouse); return { o: [r.o[0], r.o[1] + bench.position.y + 0.5, r.o[2]], d: r.d }; }, best: () => spins, keep }, store('readouts', false));
+const readouts = new Readouts(ui, { build, bench, scene, camera, machine: () => (driving ? sim.m! : machine), drive: () => (driving ? sim.drive! : drive), sim: () => sim, driving: () => driving, ray: () => { if (!mouse.inside || press) return null; const r = spot(mouse); return { o: [r.o[0], r.o[1] + bench.position.y + 0.5, r.o[2]], d: r.d }; }, best: () => spins, keep }, store('readouts', false));
 const volume = new VolumeView(ui.root, sound); ui.soundAt.append(volume.button);
 const tough = new ToughView(ui.root, settings, step => { if (!driving && selected !== null) showSelection(); if (broke) { ui.hush(); ui.toast(`Breaking: ${STEPS.find(s => s[0] === step)![1]}`, 'From now on. Space takes this one back to the bench, whole again', 4500); } });
-const rocketry = new RocketPanel(ui.root, bench, readouts.ball());
-readouts.extra = [...settings.list().map(s => ui.toggle(...s)), tough.steps(true), runaways.steps(true)]; readouts.airy = [readouts.extra[1]]; ui.benchAt.append(tough.chip()); ui.outAt.append(tough.chip()); ui.choice = () => tough.steps(); ui.company = () => runaways.steps(); ui.kinds = () => runaways.album();
+const rocketry = new RocketPanel(ui.sideA, bench, readouts.ball());
+const named = (name: string, e: HTMLElement) => el('div', { className: 'setting' }, el('div', { className: 'lab' }, name), e); readouts.extra = [...settings.list().map(s => ui.toggle(...s)), named('When parts break', tough.steps(true)), named('Runaway robots', runaways.steps(true))]; readouts.airy = [readouts.extra[1]]; ui.benchAt.append(tough.chip()); ui.outAt.append(tough.chip()); ui.choice = () => tough.steps(); ui.company = () => runaways.steps(); ui.kinds = () => runaways.album();
 function flipMirror() { mirror = !mirror; keep('mirror', mirror); clearGhost(); status(); moving.remirror(); line.update(); if (mirror) tellLine(); }
 const line = new MirrorLine(ui.root, { build, bench, on: () => mirror && !driving, ray: () => spot(mouse), under: () => pick(build, spot(mouse), false), tip: t => { clearGhost(); ui.hover(t, mouse.x, mouse.y); }, click: () => sound.click(), set: moveLine,
   screen: c => { const v = P0.set(c[0], c[1] + 0.5 + bench.position.y, c[2]).project(camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; } });
@@ -334,7 +335,7 @@ function follows(h: NonNullable<typeof held>, to: PartSpec): PartSpec[] {
 /** Fit the whole machine between the toolbar and the parts tray. */
 function frameBench(parts: PartSpec[] = build.parts) {
   const ys = parts.flatMap(p => cells(p).map(c => c[1] + (p.id === 'balloon' ? 4 : 0))), xs = parts.flatMap(p => cells(p).map(c => Math.max(Math.abs(c[0]), Math.abs(c[2])))), big = parts.filter(p => halfStuds(p)), top = Math.max(3, ...ys, ...big.map(p => p.pos[1] + defOf(p).wheel!.r)), wide = Math.max(4, ...xs, ...big.map(p => Math.max(Math.abs(p.pos[0]), Math.abs(p.pos[2])) + defOf(p).wheel!.r * 0.6));
-  view.target.set(0, top * 0.42, 0); view.dist = clamp((12 + Math.max(top * 2, wide * 2.6 + Math.max(0, wide - 14) * 1.3)) * clamp(640 / (innerHeight - 262), 1, 1.22) * (1 + 0.08 * Math.max(0, ...big.map(p => defOf(p).wheel!.r - 2.25))), 20, AFAR); // a low window has less room above the tray
+  view.target.set(0, top * 0.42, 0); view.dist = clamp((12 + Math.max(top * 2, wide * 2.6 + Math.max(0, wide - 14) * 1.3)) * clamp(640 / (innerHeight - 190), 1, 1.22) * (1 + 0.08 * Math.max(0, ...big.map(p => defOf(p).wheel!.r - 2.25))), 20, AFAR); // a low window has less room above the tray
 }
 /** Parts the tray leaves out, but that are in hand or on this page of the booklet. */
 const also = () => [tool.id, ...guide.missing.map(p => p.id)].filter(id => PARTS[id]?.old);
@@ -618,9 +619,9 @@ function showTurns(p: PartSpec, h: Hit | null) {
 function swapTool(id: string) { const { rot, on } = tool, at = still ?? atHit; pickTool(id); tool.rot = rot; tool.on = on; if (!mouse.inside) still = at; sound.swap(); }
 /** The panel for what is in hand. */
 function showHand() {
-  if (tool.id === 'link' && !moving.any) { const k = `link${barEnds}`; if (k === handKey) return; handKey = k; ui.panel([el('h2', {}, PARTS.link.name), ...tuneRow('link', barEnds, t => { barEnds = t; showHand(); updateHover(); }), el('p', { className: 'more' }, 'Every link you place now gets these ends.')]); return; }
-  const def = PARTS[tool.id], kit = kitOf(tool.id); if (moving.any || !kit && (!def || def.layer === 'link')) return; const now = def?.shape ? ghosts.length && proposal ? proposal.parts[0] : { ...spec(tool.id, [0, 0, 0]), n: tool.n, high: tool.high ?? def.shape.size[0], wide: tool.wide ?? def.shape.size[1] } : null, k = tool.id + JSON.stringify([atHit && can, now && [now.n, now.high, now.wide, tool.tune]]); if (k === handKey) return; handKey = k;
-  ui.panel([el('h2', {}, kit?.name ?? def.name), turnPad(turnTool, kit || !atHit ? undefined : can, kit ? ['spin'] : undefined), el('p', { className: 'more' }, kit ? 'Tries the other ways round.' : 'The arrows show the way. Shift goes back.'), ...(now && !held ? sizeRows(now, sizeTool, !!def.tune && [tool.tune ?? 0, t => { tool.tune = t; if (!mouse.inside) still ??= atHit; showHand(); }]) : []), ...(def?.wheel && !held ? [...tyreRow(tool.id, swapTool), wheelCard(spec(tool.id, [0, 0, 0]))!] : [])]);
+  if (tool.id === 'link' && !moving.any) { const k = `link${barEnds}`; if (k === handKey) return; handKey = k; ui.panel([el('h2', {}, PARTS.link.name), ...tuneRow('link', barEnds, t => { barEnds = t; showHand(); updateHover(); }), el('p', { className: 'says mt-9 text-label' }, 'Every link you place now gets these ends.'), ...about('link')]); return; }
+  const def = PARTS[tool.id], kit = kitOf(tool.id); if (moving.any || !kit && !def) return; if (!kit && def.layer === 'link') { if (handKey === tool.id) return; handKey = tool.id; ui.panel([el('h2', {}, def.name), ...about(tool.id)]); return; } const now = def?.shape ? ghosts.length && proposal ? proposal.parts[0] : { ...spec(tool.id, [0, 0, 0]), n: tool.n, high: tool.high ?? def.shape.size[0], wide: tool.wide ?? def.shape.size[1] } : null, k = tool.id + JSON.stringify([atHit && can, now && [now.n, now.high, now.wide, tool.tune]]); if (k === handKey) return; handKey = k;
+  ui.panel([el('h2', {}, kit?.name ?? def.name), turnPad(turnTool, kit || !atHit ? undefined : can, kit ? ['spin'] : undefined), el('p', { className: 'says mt-6 text-label' }, kit ? 'Tries the other ways round.' : 'The arrows show the way. Shift goes back.'), ...(now && !held ? sizeRows(now, sizeTool, !!def.tune && [tool.tune ?? 0, t => { tool.tune = t; if (!mouse.inside) still ??= atHit; showHand(); }]) : []), ...(def?.wheel && !held ? [...tyreRow(tool.id, swapTool), wheelCard(spec(tool.id, [0, 0, 0]))!] : []), ...about(tool.id)]);
 }
 let spun: { uid: number; cell: V3; x: number; y: number; version: number } | null = null, rested = { uid: -1, since: 0 };
 /** The part that would be turned, and the stud it goes round. */
@@ -784,6 +785,7 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) { if (k === 'z' && !driving) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } else if (k === 'y' && !driving) { e.preventDefault(); redo(); } else if (k === 'a' && !driving) { e.preventDefault(); if (!e.repeat) moving.all(); } return; }
   if ([' ', 'tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
   if (!e.repeat && k === ' ') { toggleDrive(); return; }
+  if (!e.repeat && e.key === '?') { if (driving) ui.allKeys(); else ui.help(); return; }
   if (!e.repeat && k === 'p') { photo(); return; }
   if (!e.repeat && k === 'i') { readouts.toggle(); return; }
   if (!e.repeat && k === 'l') { settings.set('colours', !settings.colours); [...document.querySelectorAll('.switch'), ...readouts.extra].forEach(x => x.dispatchEvent(new Event('look'))); if (!driving) ui.toast(settings.colours ? 'Strain colours on' : 'Strain colours off', settings.colours ? 'They show how hard each part is loaded while you drive' : ''); return; }
@@ -913,15 +915,15 @@ function rescue() {
   if (bench) ui.toast('Back on the bench', 'Ready to take off again'); else if (sim.flaps.length) ui.toast('Set down on the road', 'A clear run to take off from'); else if (again) ui.toast('Back on the road');
 }
 // ---- guns and releases ---------------------------------------------------------------------------------
-const FIRE = new Map<string, Channel>([['enter', 'fire'], ['v', 'v'], ['x', 'x'], ['z', 'z']]), tapped = new Set<string>(), hud = new GunHud(ui.root), copterHud = new CopterHud(ui.root); let thump = 0;
+const FIRE = new Map<string, Channel>([['enter', 'fire'], ['v', 'v'], ['x', 'x'], ['z', 'z']]), tapped = new Set<string>(), hud = new GunHud(ui.stack), copterHud = new CopterHud(ui.stack); let thump = 0;
 /** Aiming with the mouse, for machines with a Gun sight. */
 const aiming = new AimView({ ui, canvas, view, sound, sim: () => sim, driving: () => driving, taken: () => readouts.on, hints: () => retell(), keep, store });
 /** Flying copters by hand: the ways to fly, the sticks, the picture from on board. */
-const fpv = new Fpv({ ui, canvas, scene, keys, sim: () => sim, driving: () => driving, hints: () => retell(), click: () => sound.click(), keep, store });
+const fpv = new Fpv({ ui, canvas, scene, keys, sim: () => sim, driving: () => driving, hints: () => retell(), click: () => sound.click(), home: () => { if (driving) toggleDrive(); }, keep, store });
 /** One of those keys went down. */
 function trigger(k: string) { tapped.add(k); if (sim.releases.press(FIRE.get(k)!) + sim.rockets.press(FIRE.get(k)!)) sound.click(); grip(FIRE.get(k)!); }
 // ---- winches and grabbers --------------------------------------------------------------------------------
-const works = new WorkView(scene), workHud = new WorkHud(ui.root); let pointed = { x: 0, y: 0, at: -99 };
+const works = new WorkView(scene), workHud = new WorkHud(ui.stack); let pointed = { x: 0, y: 0, at: -99 };
 /** Where the pointer points, for a few seconds after it was moved; after that a rope chooses for itself. */
 function pointer() { if (mouse.x !== pointed.x || mouse.y !== pointed.y) pointed = { x: mouse.x, y: mouse.y, at: clock }; if (!mouse.inside || clock - pointed.at > 5) return null; const c = camera.position; return { o: [c.x, c.y, c.z] as V3, d: spot(mouse).d }; }
 /** U: hook the ropes onto what they aim at, or let go. */
@@ -943,7 +945,7 @@ function working(dt: number) {
 function standUp() { if (!sim.range.again()) { retry(); return; } sound.pop(); ui.toast('The range stands again', '', 1500); }
 /** The height record, and what is said after a flight on rocket power. */
 const glide = new Glide(), flight = new FlightLog(), pads = new PadView(scene); let aloft = 0, /** seconds of driving in the last picture */ ran = 0; const tallest = new HeightRecord(() => store<number>('height', 0), n => keep('height', n));
-const ascent = new Climb(scene, ui.root, { toast: (a, b, t) => ui.toast(a, b, t), chime: () => sound.chime(), thin: a => sound.thin(a), store, keep, feat: k => feat(k, true), name: () => build.name });
+const ascent = new Climb(scene, ui.sideA, { toast: (a, b, t) => ui.toast(a, b, t), chime: () => sound.chime(), thin: a => sound.thin(a), store, keep, feat: k => feat(k, true), name: () => build.name });
 function flew(dt: number, at: V3, speed: number) {
   flown(flight.update(dt, at, groundAt(at[0], at[2]), speed, sim.rockets.pushing)); if (flight.flying) tallest.during(dt, flight.top); aloft += (smooth(10, 45, flight.flying ? flight.up : 0) - aloft) * Math.min(1, dt * 2);
   const v = sim.bodies[machine.main].linvel(); ascent.update(ran, at, [v.x, v.y, v.z], sim, at[0] + origin.x, at[2] + origin.z); const high = ascent.reads(at[1], groundAt(at[0], at[2]), flight.flying && flight.top > 20); hud.high(high && high.up, flight.flying ? tallest.before : 0, high?.more); }
@@ -1190,7 +1192,7 @@ function tick(now: number) {
     { const [x, y, z] = glide.update(machine, [c.x, c.y, c.z], [vel.x, vel.y, vel.z], dt); view.target.set(x, y + 0.6, z); }
     if (sim.copter.flying) { if (clock - view.touched > 1.2 && !press) { const f = sim.copter.facing(), want = Math.atan2(-f[2], -f[0]); view.yaw += Math.atan2(Math.sin(want - view.yaw), Math.cos(want - view.yaw)) * Math.min(1, dt * 3); } }
     else if (clock - view.touched > 2.2 && speedNow > 3 && !press && !(aloft > 0.02 && !sim.wheels.length && !sim.flaps.length)) { const f = qrot(sim.pose(machine.main).q, sim.forward()), want = Math.atan2(-f[2], -f[0]); view.yaw += Math.atan2(Math.sin(want - view.yaw), Math.cos(want - view.yaw)) * Math.min(1, dt * 1.5); }
-    discover(dt, [c.x, c.y, c.z], speedNow); race(dt, [c.x, c.y, c.z]); unlocked(dt, input, speedNow); flew(dt, [c.x, c.y, c.z], speedNow); nudge(dt, input, speedNow); noseLight(dt, input); mushing(c.y - groundAt(c.x, c.z)); sound.drive(sim.engines); sound.travel(dt, sim, input, readouts.needed ? strain : null); if (sim.treads.list.length) sound.clatter(Math.max(...sim.treads.list.map(t => Math.abs(t.speed))), dt); ui.drive(speedNow, gearNews(), found.size, COGS.length, `, errands ${errands.done.size}/${JOBS.length}`); if (offroad(dt, [c.x, c.y, c.z], input) || origin.x || origin.z || Math.hypot(c.x, c.z) > 600) card.hide(); else card.update(sim, errands, [c.x, c.z], view.y);
+    discover(dt, [c.x, c.y, c.z], speedNow); race(dt, [c.x, c.y, c.z]); unlocked(dt, input, speedNow); flew(dt, [c.x, c.y, c.z], speedNow); nudge(dt, input, speedNow); noseLight(dt, input); mushing(c.y - groundAt(c.x, c.z)); sound.drive(sim.engines); sound.travel(dt, sim, input, readouts.needed ? strain : null); if (sim.treads.list.length) sound.clatter(Math.max(...sim.treads.list.map(t => Math.abs(t.speed))), dt); ui.drive(speedNow, gearNews(), [found.size, COGS.length], [errands.done.size, JOBS.length]); if (offroad(dt, [c.x, c.y, c.z], input) || origin.x || origin.z || Math.hypot(c.x, c.z) > 600) card.hide(); else card.update(sim, errands, [c.x, c.z], view.y);
   }
   { const p = placeOf(view.at.x, view.at.z); atlas.update(driving, p.x, p.z, view.y); }
   if (driving) for (const b of bumps.update(dt, sim)) sound.knock(b.kind, b.force, Math.hypot(b.at[0] - view.at.x, b.at[2] - view.at.z), sound.side(b.at[0], b.at[2]));

@@ -18,10 +18,12 @@ import { rated, reach } from './power.ts';
 import { budget, drawsOn, together } from './battery.ts';
 import type { Sim } from './sim.ts';
 import { GRAVITY, H } from './sim.ts';
-import { h } from './ui.ts';
+import { fold, h, key, latch, meter } from './panel.ts';
 import { HP, KG, RPM, SPEED, power, rpm, torque, weight } from './units.ts';
 import { groundAt } from './world.ts';
 
+/** What stands where on the screen. */
+interface Places { root: HTMLElement; sideA: HTMLElement; sideB: HTMLElement; readAt: HTMLElement }
 interface World {
   build: Build; bench: THREE.Object3D; scene: THREE.Scene; camera: THREE.Camera;
   machine: () => Machine; drive: () => Drive; sim: () => Sim; driving: () => boolean; ray: () => Ray | null;
@@ -36,16 +38,16 @@ export class Readouts {
   on: boolean; pins: number[] = [];
   /** Switches under the rest, while driving; there is no room for them above the tray. */
   extra: HTMLElement[] = []; /** those that only matter with flaps */ airy: HTMLElement[] = [];
-  button = h('button', { className: 'btn', title: 'Weight, balance point, engines and shafts (I)', onclick: () => { this.button.blur(); this.toggle(); } }, 'Readouts ', h('kbd', { className: 'ml-8 align-[2px]' }, 'I'));
+  button = key('Readouts', 'Weight, balance point, engines and shafts (I)', () => this.toggle(), { cap: 'I', latch: true });
   marker: THREE.Object3D;
-  private w: World; private root: HTMLElement; private box = h('div', { className: 'sheet readout pointer-events-none px-13 pt-9 pb-11', hidden: true }); private tags: HTMLElement[] = [];
-  private rows = new Map<string, { el: HTMLElement; bar: HTMLElement; value: HTMLElement }>(); private plan = h('div'); private said = h('p', {}); private tail = h('p', { className: 'text-sm text-muted' });
+  private w: World; private places: Places; private box = h('div', { className: 'plate panel scroll max-h-full', hidden: true }); private tags: HTMLElement[] = [];
+  private rows = new Map<string, { el: HTMLElement; bar: HTMLElement; value: HTMLElement }>(); private plan = h('div'); private said = h('p', { className: 'says mt-7 font-semibold' }); private tail = h('p', { className: 'says mt-6 text-label' }); private more: HTMLElement | null = null;
   private flow: Flow | null = null; private due = 0; private version = -1; private still: Balance | null = null; private flat: { speed: number; pull: number }[] = []; private feet: number[] = []; private easy: Float64Array = new Float64Array(0); private spun: number[] = [];
   /** what the bench says about lift and drag, and what the air does on the way */ private wind: AirFacts | null = null; private met = { drag: 0, speed: 0, gain: 0 };
   private work = { drawn: 0, want: 0, give: 0, most: 0, load: 0, speed: 0 }; private pointed: number | null = null; private peak = 0;
 
-  constructor(root: HTMLElement, w: World, on: boolean) {
-    this.w = w; this.root = root; this.on = on; root.append(this.box); root.querySelector('.go .row')?.append(this.button);
+  constructor(places: Places, w: World, on: boolean) {
+    this.w = w; this.places = places; this.on = on; places.sideA.append(this.box); places.readAt.append(this.button);
     this.marker = this.ball(); this.marker.add(this.disc('lift', '#2f8fd0', 'M32 14L46 32H37V49H27V32H18z'), this.disc('drag', '#d2691e', 'M14 32L32 18V27H49V37H32V46z')); w.scene.add(this.marker); this.show();
   }
   /** The black and white ball that engineers draw where the weight is, with a line down to the ground. */
@@ -62,13 +64,13 @@ export class Readouts {
   }
   toggle() { this.on = !this.on; this.w.keep('readouts', this.on); this.show(); }
   private show() {
-    this.button.classList.toggle('on', this.on); this.button.setAttribute('aria-pressed', String(this.on)); this.box.hidden = !this.on; this.marker.visible = this.on; this.due = 0; if (!this.on) { this.flow = null; const s = this.w.sim(); if (s) this.listen(s, false); this.pointed = null; this.tag(); }
+    latch(this.button, this.on); this.box.hidden = !this.on; this.marker.visible = this.on; this.due = 0; if (!this.on) { this.flow = null; const s = this.w.sim(); if (s) this.listen(s, false); this.pointed = null; this.tag(); }
   }
   private listen(s: Sim, on: boolean) { if (!on) { if (!this.needed) s.turned = null; } else if (!s.turned && s.m) s.turned = new Turned(s.m.nodes.length); }
   /** Set while something else also reads what turns the shafts. */
   needed = false;
   /** The machine went out, came back or changed: start afresh. */
-  reset() { this.flow = null; this.version = -1; this.feet = []; this.peak = 0; this.due = 0; this.easy = new Float64Array(0); this.pins = this.pins.filter(u => this.w.build.parts.some(p => p.uid === u)); this.box.classList.toggle('out', this.w.driving()); this.tag(); }
+  reset() { this.flow = null; this.version = -1; this.feet = []; this.peak = 0; this.due = 0; this.easy = new Float64Array(0); this.pins = this.pins.filter(u => this.w.build.parts.some(p => p.uid === u)); (this.w.driving() ? this.places.sideB : this.places.sideA).append(this.box); this.layout = ''; this.tag(); }
 
   // ---- shafts ----------------------------------------------------------------------------------
   /** What a shaft does while driving, or could do, for the tip beside the cursor. */
@@ -92,7 +94,7 @@ export class Readouts {
   }
   private tag() {
     const want = this.on && this.w.driving() ? [...new Set([...this.pins, ...(this.pointed === null ? [] : [this.pointed])])] : [];
-    while (this.tags.length < want.length) { const e = h('div', { className: 'tag [&.pinned]:outline-2 [&.pinned]:outline-yellow' }); this.tags.push(e); this.root.append(e); }
+    while (this.tags.length < want.length) { const e = h('div', { className: 'tag' }); this.tags.push(e); this.places.root.append(e); }
     this.tags.forEach((e, i) => { e.hidden = i >= want.length; e.dataset.uid = String(want[i] ?? ''); e.classList.toggle('pinned', this.pins.includes(want[i])); });
   }
 
@@ -152,26 +154,26 @@ export class Readouts {
   // ---- drawing --------------------------------------------------------------------------------------
   private say(e: HTMLElement, t: string) { if (e.textContent !== t) e.textContent = t; e.hidden = !t; }
   private row(name: string, part: number, value: string) {
-    let r = this.rows.get(name); if (!r) { const bar = h('i', {}), v = h('b', { className: 'text-right text-md whitespace-nowrap tabular-nums' }), el = h('div', { className: 'grid grid-cols-[67px_1fr_minmax(100px,max-content)] items-center gap-7' }, h('span', {}, name), h('span', { className: 'gauge bg-paper' }, bar), v); r = { el, bar, value: v }; this.rows.set(name, r); }
+    let r = this.rows.get(name); if (!r) { const { e, bar } = meter(0, 'flex-1'), v = h('b', { className: 'val' }), el = h('div', { className: 'fact' }, h('span', { className: 'lab w-54' }, name), e, v); r = { el, bar, value: v }; this.rows.set(name, r); }
     if (r.value.textContent !== value) r.value.textContent = value; r.bar.parentElement!.style.visibility = part < 0 ? 'hidden' : ''; r.bar.style.width = `${clamp(part, 0, 1) * 100}%`;
   }
   private layout = '';
-  private shown(names: string[]) { const extra = this.w.driving() ? this.extra.filter(e => !this.airy.includes(e) || this.w.sim().flaps.length > 0) : [], k = names.join() + extra.length; if (this.layout === k) return; this.layout = k; this.box.replaceChildren(h('h2', { className: 'text-xl' }, 'Readouts'), ...names.map(n => this.rows.get(n)!.el), this.plan, this.said, this.tail, ...extra); }
+  private shown(names: string[]) { const out = this.w.driving(), air = out && this.w.sim().flaps.length > 0, k = `${names.join()}${out}${air}`; if (this.layout === k) return; this.layout = k; for (const e of this.airy) e.hidden = !air; if (out) this.more ??= fold('ways', 'Helpers, breaking and robots', false, ...this.extra); this.box.replaceChildren(h('h2', { className: 'mb-5 border-b-2 border-text pb-5' }, 'Readouts'), ...names.map(n => this.rows.get(n)!.el), this.plan, this.said, this.tail, ...(out && this.more ? [this.more] : [])); }
   /** The machine from above, nose up: its wheels with what each carries, and the balance point. */
   private draw(at: V3, feet: Foot[], mass: number, lift: number, falls: [number, number] | null, f: V3, parts: Part[]) {
-    const r = cross(f, [0, 1, 0]), W = 204, HH = 128, seen = (x: number, z: number): [number, number] => [x * r[0] + z * r[2], -(x * f[0] + z * f[2])];
+    const r = cross(f, [0, 1, 0]), W = 240, HH = 128, seen = (x: number, z: number): [number, number] => [x * r[0] + z * r[2], -(x * f[0] + z * f[2])];
     const all = parts.filter(p => p.id !== 'balloon').flatMap(p => cells(p)).map(c => seen(c[0], c[2])).concat(feet.map(p => seen(p.x, p.z))); if (!all.length) { this.plan.replaceChildren(); this.say(this.said, ''); return; }
     const lo = [0, 1].map(i => Math.min(...all.map(a => a[i])) - 0.5), hi = [0, 1].map(i => Math.max(...all.map(a => a[i])) + 0.5), many = feet.length > 6, k = Math.min((W - (many ? 20 : 96)) / (hi[0] - lo[0]), (HH - 16) / (hi[1] - lo[1]), 12), mid = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], X = (x: number) => (W / 2 + (x - mid[0]) * k).toFixed(1), Y = (y: number) => (HH / 2 + (y - mid[1]) * k).toFixed(1);
-    const sum = feet.reduce((s, p) => s + p.load, 0) || 1, wheels = feet.map(p => { const [x, y] = seen(p.x, p.z), left = x < mid[0] - 0.01, part = p.load / sum, w = Math.max(3.5, k * 0.9), t = Math.max(8, k * 2.2); return `<rect x="${+X(x) - w / 2}" y="${+Y(y) - t / 2}" width="${w}" height="${t}" rx="2" class="${part < 0.02 ? 'fill-none stroke-muted stroke-[1.5]' : 'fill-ink'}"/>${many ? '' : `<text class="fill-ink text-sm font-semibold" x="${left ? +X(x) - w / 2 - 4 : +X(x) + w / 2 + 4}" y="${+Y(y) + 5}" text-anchor="${left ? 'end' : 'start'}">${Math.round(p.load * KG).toLocaleString('en-US')}</text>`}`; }).join('');
-    const [cx, cy] = seen(at[0], at[2]), a = +X(cx), b = +Y(cy), q = 7; this.plan.innerHTML = `<svg class="mt-5 block w-full rounded-box bg-paper" viewBox="0 0 ${W} ${HH}" role="img" aria-label="Seen from above: the balance point and the weight on each wheel, in kg"><rect class="fill-page2" x="${X(lo[0])}" y="${Y(lo[1])}" width="${((hi[0] - lo[0]) * k).toFixed(1)}" height="${((hi[1] - lo[1]) * k).toFixed(1)}" rx="5"/><path class="fill-muted" d="M${X(mid[0])} 1l5 6h-10z"/>${wheels}<circle cx="${a}" cy="${b}" r="${q}" class="fill-white stroke-ink stroke-2"/><path d="M${a} ${b}v-${q}a${q} ${q} 0 0 1 ${q} ${q}zM${a} ${b}v${q}a${q} ${q} 0 0 1 -${q} -${q}z" class="fill-ink"/>${this.spots(seen, X, Y)}</svg>`;
+    const sum = feet.reduce((s, p) => s + p.load, 0) || 1, wheels = feet.map(p => { const [x, y] = seen(p.x, p.z), left = x < mid[0] - 0.01, part = p.load / sum, w = Math.max(3.5, k * 0.9), t = Math.max(8, k * 2.2); return `<rect x="${+X(x) - w / 2}" y="${+Y(y) - t / 2}" width="${w}" height="${t}" rx="2" class="${part < 0.02 ? 'fill-none stroke-label stroke-[1.5]' : 'fill-glow'}"/>${many ? '' : `<text class="fill-glow font-mono text-tiny font-semibold" x="${left ? +X(x) - w / 2 - 4 : +X(x) + w / 2 + 4}" y="${+Y(y) + 5}" text-anchor="${left ? 'end' : 'start'}">${Math.round(p.load * KG).toLocaleString('en-US')}</text>`}`; }).join('');
+    const [cx, cy] = seen(at[0], at[2]), a = +X(cx), b = +Y(cy), q = 7; this.plan.className = 'screen mt-9 rounded-key'; this.plan.innerHTML = `<svg class="block w-full" viewBox="0 0 ${W} ${HH}" role="img" aria-label="Seen from above: the balance point and the weight on each wheel, in kg"><rect class="fill-well" x="${X(lo[0])}" y="${Y(lo[1])}" width="${((hi[0] - lo[0]) * k).toFixed(1)}" height="${((hi[1] - lo[1]) * k).toFixed(1)}" rx="5"/><path class="fill-label" d="M${X(mid[0])} 1l5 6h-10z"/>${wheels}<circle cx="${a}" cy="${b}" r="${q}" class="fill-glow stroke-screen stroke-2"/><path d="M${a} ${b}v-${q}a${q} ${q} 0 0 1 ${q} ${q}zM${a} ${b}v${q}a${q} ${q} 0 0 1 -${q} -${q}z" class="fill-screen"/>${this.spots(seen, X, Y)}</svg>`;
     const line = feet.map(p => dot([p.x, 0, p.z], f)), half = (Math.min(...line) + Math.max(...line)) / 2, front = feet.reduce((s, p, i) => s + (line[i] > half + 0.01 ? p.load : 0), 0) / sum, two = Math.max(...line) - Math.min(...line) > 0.5, total = weight(mass);
     const way = falls && (Math.abs(falls[0] * f[0] + falls[1] * f[2]) > 0.7 ? (falls[0] * f[0] + falls[1] * f[2] < 0 ? 'forwards' : 'backwards') : 'to the side');
-    if (this.wind?.says && (!this.w.driving() || !feet.some(f => f.load > mass * 0.02))) { this.say(this.said, `${total}. ${this.wind.says}`); this.said.classList.toggle('bad', this.wind.bad); return; }
-    this.say(this.said, `${total}${lift ? `, balloons lift ${weight(lift / GRAVITY)}` : ''}. ${falls ? `It will tip ${way}: the balance point is outside the wheels` : feet.length && two ? `${Math.round(front * 100)} % on the front wheels, ${100 - Math.round(front * 100)} % on the back` : 'The ball shows the balance point'}`); this.said.classList.toggle('bad', !!falls);
+    if (this.wind?.says && (!this.w.driving() || !feet.some(f => f.load > mass * 0.02))) { this.say(this.said, `${total}. ${this.wind.says}`); this.said.classList.toggle('text-alarm', this.wind.bad); return; }
+    this.say(this.said, `${total}${lift ? `, balloons lift ${weight(lift / GRAVITY)}` : ''}. ${falls ? `It will tip ${way}: the balance point is outside the wheels` : feet.length && two ? `${Math.round(front * 100)} % on the front wheels, ${100 - Math.round(front * 100)} % on the back` : 'The ball shows the balance point'}`); this.said.classList.toggle('text-alarm', !!falls);
   }
   /** Lift and drag points, on the plan of the machine from above. */
   private spots(seen: (x: number, z: number) => [number, number], X: (x: number) => string, Y: (y: number) => string) {
-    const w = this.wind; if (!w?.plane) return ''; const [lx, ly] = seen(w.lift!.at[0], w.lift!.at[2]); return `<circle cx="${X(lx)}" cy="${Y(ly)}" r="6" class="fill-lift stroke-white stroke-[1.5]"/><path d="M${X(lx)} ${+Y(ly) - 4}l3.6 5h-7.2z" class="fill-white"/>`;
+    const w = this.wind; if (!w?.plane) return ''; const [lx, ly] = seen(w.lift!.at[0], w.lift!.at[2]); return `<circle cx="${X(lx)}" cy="${Y(ly)}" r="6" class="fill-lift stroke-screen stroke-[1.5]"/><path d="M${X(lx)} ${+Y(ly) - 4}l3.6 5h-7.2z" class="fill-screen"/>`;
   }
   private P = new THREE.Vector3();
   /** Keep the ball and the tags where they belong. */

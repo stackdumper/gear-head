@@ -5,7 +5,7 @@ import type { PartSpec } from './build.ts';
 import { cells, defOf, dirOf, discRadius } from './build.ts';
 import type { Turn } from './turning.ts';
 import { TURNS, pinFor, sides } from './turning.ts';
-import { h } from './ui.ts';
+import { cap, h } from './panel.ts';
 
 const v3 = (v: V3) => new THREE.Vector3(...v), SPAN = 1.5;
 /** Three curved arrows round a part, each with its key: that is the way it goes when the key is pressed. */
@@ -16,7 +16,7 @@ export class TurnArrows {
     const make = () => { const g = new THREE.Group(); for (const [m, fat] of [[edge, 0.035], [paint, 0]] as const) {
       const arc = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035 + fat * 0.6, 8, 40, SPAN), m), head = new THREE.Mesh(new THREE.ConeGeometry(0.11 + fat, 0.24 + fat * 2, 16), m); head.position.set(Math.cos(SPAN + 0.08), Math.sin(SPAN + 0.08), 0); head.rotation.z = SPAN + 0.08; arc.renderOrder = head.renderOrder = m === edge ? 8 : 9; g.add(arc, head); } this.o.add(g); return g; };
     this.arcs = { spin: make(), tip: make(), roll: make() };
-    this.chips = Object.fromEntries(TURNS.map(t => { const c = h('div', { className: 'pointer-events-none top-0 left-0', hidden: true }, h('kbd', { className: 'bg-yellow' }, t.key)); root.append(c); return [t.turn, c]; })) as unknown as Record<Turn, HTMLElement>;
+    this.chips = Object.fromEntries(TURNS.map(t => { const c = h('div', { className: 'pointer-events-none top-0 left-0', hidden: true }, cap(t.key, '[--cap:var(--color-marker)]')); root.append(c); return [t.turn, c]; })) as unknown as Record<Turn, HTMLElement>;
   }
   hide() { if (!this.o.visible) return; this.o.visible = false; this.key = ''; for (const t of TURNS) this.chips[t.turn].hidden = true; }
   /** `can` tells which turns would change something here. */

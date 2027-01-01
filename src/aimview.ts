@@ -11,7 +11,7 @@ import { clamp, smooth } from './math.ts';
 import { isSight } from './mounts.ts';
 import type { Sim } from './sim.ts';
 import type { UI } from './ui.ts';
-import { h } from './ui.ts';
+import { h } from './panel.ts';
 import { floorAt } from './world.ts';
 
 /**
@@ -35,7 +35,7 @@ interface Mark { e: HTMLElement; load: SVGElement; x: number; y: number; lit: bo
 export class AimView {
   /** The mouse looks around and the guns follow. */ on = false;
   private g: Game; private any = false; private locked = false; private ours = false; private down = false; private tap = false; private near = false; private zoom = 1; private blend = 0; private since = 0; private yaw = 0; private pitch = 0.08; private y = 0; private p = 0.08; private d = 20; private high = 5; private asked = 0; private from: { x: number; y: number } | null = null;
-  private box = h('div', { className: 'pointer-events-none inset-0 overflow-hidden', hidden: true, 'aria-hidden': 'true' }); private look = svg(LOOKS, 40); private far = h('span', { className: 'absolute top-10 left-28 text-sm font-bold whitespace-nowrap text-white tabular-nums [text-shadow:0_0_3px_var(--color-ink),0_0_3px_var(--color-ink),0_1px_2px_var(--color-ink)]' }); private says = h('div', { className: 'absolute top-[calc(50%+58px)] left-1/2 max-w-330 -translate-x-1/2 rounded-tip bg-ink px-11 py-5 text-center font-semibold text-white transition-opacity', hidden: true }); private marks: Mark[] = [];
+  private box = h('div', { className: 'pointer-events-none inset-0 overflow-hidden', hidden: true, 'aria-hidden': 'true' }); private look = svg(LOOKS, 40); private far = h('span', { className: 'absolute top-10 left-28 font-mono text-xs font-semibold whitespace-nowrap text-white tabular-nums [text-shadow:0_0_3px_var(--color-ink),0_0_3px_var(--color-ink),0_1px_2px_var(--color-ink)]' }); private says = h('div', { className: 'absolute top-[calc(50%+58px)] left-1/2 max-w-330 -translate-x-1/2 rounded-cap bg-screen px-11 py-5 text-center text-sm leading-small font-semibold text-glow transition-opacity', hidden: true }); private marks: Mark[] = [];
   private wrong = { text: '', for: 0, clear: 0 }; private told = new Map<string, number>(); private off = true; private P = new THREE.Vector3(); private Q = new THREE.Quaternion();
   constructor(g: Game) {
     this.g = g; this.look.append(this.far); this.look.style.left = this.look.style.top = '50%'; this.box.append(this.look, this.says); g.ui.root.prepend(this.box); const opt = { capture: true };
@@ -99,7 +99,7 @@ export class AimView {
     });
     if (all !== this.look.classList.contains('on')) { this.look.classList.toggle('on', all); this.tint(this.look, all); } const lead = mounts[0]; if (lead && this.on) { if (lead.off > 0.05) this.off = true; else if (lead.ready && this.off) { this.off = false; this.g.sound.click(); } }
   }
-  private tint(e: HTMLElement, lit: boolean) { const c = `var(--color-${lit ? 'yellow' : 'white'})`; e.querySelectorAll<SVGElement>('.lit').forEach(x => x.setAttribute('stroke', c)); e.querySelector('.dot')?.setAttribute('fill', c); }
+  private tint(e: HTMLElement, lit: boolean) { const c = `var(--color-${lit ? 'marker' : 'white'})`; e.querySelectorAll<SVGElement>('.lit').forEach(x => x.setAttribute('stroke', c)); e.querySelector('.dot')?.setAttribute('fill', c); }
   /** Why it does not get there: after a moment, for a few seconds, and not over and over. */
   private speak(dt: number, o?: Aimed) {
     const w = this.wrong, text = this.on && o && !o.byHand ? o.trouble ?? '' : ''; if (!text) { w.clear += dt; if (w.clear > 0.4) { w.for = 0; w.text = ''; } } else { w.clear = 0; if (text !== w.text) { w.text = text; w.for = 0; } w.for += dt; }

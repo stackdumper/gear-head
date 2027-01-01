@@ -13,7 +13,7 @@ import { RobotView } from './robotview.ts';
 import type { Sim } from './sim.ts';
 import { H } from './sim.ts';
 import type { UI } from './ui.ts';
-import { h } from './ui.ts';
+import { h, steps } from './panel.ts';
 import { world } from './land.ts';
 import { apart, beside, onto } from './round.ts';
 import { isInvented } from './invent.ts';
@@ -37,18 +37,18 @@ const ago = (s: number) => (s < 50 ? 'just now' : s < 100 ? 'a minute ago' : `${
 export class Runaways {
   robots: Robots | null = null; private saved: Saved; private sim: Sim | null = null; private view: RobotView; private ui: UI; private sound: Sound; private fx: Effects; private keep: (k: string, v: unknown) => void;
   private plate: PlateView; /** time goes on for them between outings, and begins anywhere */ private story = new Story(); private land = world(); private known = new Map<string, Known>(); private looked = 0; private told = new Map<KindName, number>(); private clock = 0; /** how annoyed the duck is, from 1 down to 0 */ cross = 0; private quacked = -9;
-  private arrow = h('i', { className: 'needle h-19 w-17' }); private far = h('b', {}); private pips = h('span', { className: 'pips' }); private health = h('i', { className: 'health' }); private mark: HTMLElement; private fixed: HTMLElement[] = []; private P = new THREE.Vector3(); private beep = 0; private smoke = new Map<Robot, number>(); private puff = 0;
+  private arrow = h('i', { className: 'needle' }); private far = h('b', {}); private pips = h('span', { className: 'pips' }); private health = h('i', { className: 'health' }); private mark: HTMLElement; private fixed: HTMLElement[] = []; private P = new THREE.Vector3(); private beep = 0; private smoke = new Map<Robot, number>(); private puff = 0;
   constructor(ui: UI, scene: THREE.Scene, sound: Sound, fx: Effects, keep: (k: string, v: unknown) => void, load: (k: string, normal: unknown) => unknown) {
     this.ui = ui; ui.met = () => gallery(this.saved.plates); this.sound = sound; this.fx = fx; this.keep = keep; this.view = new RobotView(scene); this.saved = savedFrom(load); this.plate = new PlateView(scene); this.story.clock = Math.random() * 3600;
-    this.mark = h('div', { className: 'sheet robotmark', hidden: true, 'aria-hidden': 'true' }, this.arrow, h('span', { className: 'who' }, this.far, this.pips, this.health)); ui.root.append(this.mark);
+    this.mark = h('div', { className: 'screen robotmark', hidden: true, 'aria-hidden': 'true' }, this.arrow, h('span', { className: 'who' }, this.far, this.pips, this.health)); ui.root.append(this.mark);
   }
   get company() { return this.saved.company; }
   /** Beaten so far, on all outings. */
   get count() { return this.saved.count; }
   /** The three steps side by side, with what the chosen one means. `stays`: it is never thrown away, like the one in the readouts. */
   steps(stays = false): HTMLElement {
-    const list = COMPANY.map(([c, name, hint]) => h('button', { className: 'btn', title: hint, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); this.choose(c); } }, name)), hint = h('small', {}), e = h('div', { className: 'tough company', role: 'group', 'aria-label': 'Runaway robots' }, h('div', { className: 'steps' }, ...list), hint);
-    const look = () => COMPANY.forEach(([c, , text], i) => { const on = c === this.company; list[i].classList.toggle('on', on); list[i].setAttribute('aria-pressed', String(on)); if (on) hint.textContent = c !== 'off' && this.count ? `${text}. Beaten so far: ${this.count}` : text; });
+    const s = steps('Runaway robots', COMPANY, () => this.company, c => this.choose(c)), hint = h('p', { className: 'says mt-6 text-label' }), e = h('div', { className: 'company' }, s.e, hint);
+    const look = () => { s.look(); const text = COMPANY.find(c => c[0] === this.company)![2]; hint.textContent = this.company !== 'off' && this.count ? `${text}. Beaten so far: ${this.count}` : text; };
     e.addEventListener('look', look); look(); if (stays) this.fixed.push(e); return e;
   }
   private look() { new Set([...document.querySelectorAll<HTMLElement>('.company'), ...this.fixed]).forEach(e => e.dispatchEvent(new Event('look'))); }

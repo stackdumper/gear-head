@@ -133,6 +133,8 @@ Plans of worlds are kept in `.cache` from one run to the next (`test/shelf.ts`),
 | `src/rescue.ts` | Setting a stuck machine down on clear ground, and saying why one will not go. |
 | `src/pondlife.ts` | The duck family and lily pads on the pond. |
 | `src/main.ts`, `src/ui.ts` | Input, camera and panels. |
+| `src/panel.ts` | The building blocks of every panel: keys, switches, steps, sliders, meters, values, slips. See Styling. |
+| `src/manual.ts` | The words of the handbook, and the list of all keys. |
 | `src/audio.ts` | The one door to all sound: what the rest of the game calls when something should be heard. |
 | `src/enginesound.ts`, `src/enginevoice.ts` | What each engine sounds like (`VOICE`), which engines sound as one, and playing them by revs and load. |
 | `src/hearing.ts`, `src/roadsound.ts` | What there is to hear of a machine on the move, read from the simulation without ever changing it; and the noise made from that. |
@@ -254,8 +256,12 @@ To check, run `npm run dev`, take a large machine well away from home and type `
 The interface is styled with [Tailwind CSS](https://tailwindcss.com) v4, through its Vite plugin (`vite.config.ts`). There is no other configuration.
 
 - Colours, text sizes, corners, timings and the one breakpoint are tokens in `@theme` at the top of `src/style.css`. Change them there. Tailwind's own theme is left out, so only these exist. One step of spacing is one pixel: `p-14` is 14px.
-- An element gets its look where it is made: `h('div', { className: 'flex gap-8' })`. Write class names out in full, with a space or quote after each, never glued to `${`, or the build does not find them.
-- What is used in several places or has parts of its own (`btn`, `sheet`, `row`, `part`, `card`, `switch`, key caps) is a short class in `src/style.css`. Utilities on the element win over it. A button with a background of its own needs its own `hover:` too.
+- The interface is one instrument: warm grey faceplates (`plate`) with off-white keys, near-black displays (`screen`) for what is live. On a display all colours turn over by themselves, so every block works on both. Orange is what is on or what to do now, red is danger, green is done. Yellow belongs to the world: where things go on the bench, and on target. What is on also has a lamp, a bar or a pressed-in key, never a colour alone.
+- Build panels from `src/panel.ts`: `key`, `toggle`, `steps` and `choice`, `slider`, `fact` and `facts`, `meter`, `lamp`, `dial`, `fold`, `Slip`, and `hang` for a card that opens from a key. They bring their look, their title for icons and their behaviour with the keyboard. Their classes are in `src/style.css`; utilities on the element win over them.
+- Words are in Barlow; figures, key caps and values are in the mono face, so that they line up and do not jump.
+- Panels have a place: `ui.sideA` on the left for what to do, `ui.sideB` on the right for what it is, `ui.stack` over the speed for what the machine has on board. Those who stand there do not need to know where the others are.
+- While driving only the few keys that matter now are shown; `atHand` in `src/controls.ts` chooses them, and `?` shows all. Seen from on board everything but the picture goes away: see `.onboard`.
+- Write class names out in full, with a space or quote after each, never glued to `${`, or the build does not find them.
 - `on:` styles what the code marks with the class `on`, and `max-desk:` is for windows up to 760px wide.
 
 Gears never collide with each other. Every shaft is one number (its speed), and gears, differentials and gearboxes are equations between those numbers, solved exactly together with tyre grip. A locking differential gets one equation more while it is locked, and slips until both sides turn alike before that one counts. A freewheel is such an equation while it drives; while it runs free, it is a one-way stop between its two shafts. Forwards is the way the engine on its yellow side turns it on W, in the gear that is in now, so W always gets through and S never does. That is why ratios are precise and a locked gear train is reported as jammed instead of shaking apart.

@@ -12,10 +12,9 @@ import { add, axisOf, mul } from './math.ts';
 import { isGuide, isRack, rackWay } from './racks.ts';
 import { steeringSense } from './steering.ts';
 import { LIMIT } from './strain.ts';
-import { h } from './ui.ts';
+import { fact, facts } from './panel.ts';
 import { push, torque, weight } from './units.ts';
 
-const line = (name: string, value: string) => h('div', { className: 'flex justify-between gap-7' }, h('span', {}, name), h('b', { className: 'text-md whitespace-nowrap tabular-nums' }, value)), card = (says: string, lines: HTMLElement[]) => h('div', { className: 'mb-6 rounded-box bg-paper px-9 pt-6 pb-7' }, ...lines, says ? h('small', { className: 'mt-4 block leading-small' }, says) : '');
 const studs = (n: number) => `${+n.toFixed(1)} ${Math.abs(n - 1) < 0.05 ? 'stud' : 'studs'}`, secs = (t: number) => `${t < 9.95 ? t.toFixed(1) : Math.round(t)} s`;
 const forward = (m: Machine): V3 => { const s = m.parts.find(p => p.id === 'seat'); return s ? dirOf(s) : [1, 0, 0]; };
 /** How fast and how hard a shaft turns with everything flat out, steering motors included. */
@@ -24,7 +23,7 @@ function does(m: Machine, D: Drive, node: number): { speed: number; pull: number
   return { ...flatOut(m, D, turning(m, D, forward(m), [0, 0, 0]))[node], helm: false };
 }
 /** Figures of a rack, its guide, a slewing ring or a steering motor. Null for anything else, or while there is nothing to say. */
-export function gearCard(m: Machine, D: Drive, p: Part): HTMLElement | null { const f = gearFacts(m, D, p); return f && card(f.says, f.lines.map(([a, b]) => line(a, b))); }
+export function gearCard(m: Machine, D: Drive, p: Part): HTMLElement | null { const f = gearFacts(m, D, p); return f && facts(f.says, ...f.lines.map(([a, b]) => fact(a, b))); }
 export function gearFacts(m: Machine, D: Drive, p: Part): { says: string; lines: [string, string][] } | null { return isRack(p) || isGuide(p) ? rackFacts(m, D, p) : isRing(p) ? ringFacts(m, D, p) : isHelm(p) ? helmFacts(m, D, p) : null; }
 
 function rackFacts(m: Machine, D: Drive, p: Part) {

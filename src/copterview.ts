@@ -8,20 +8,19 @@ import type { PadState } from './pad.ts';
 import { copterFacts, isPilot } from './rotors.ts';
 import type { Input, Sim } from './sim.ts';
 import { weight } from './units.ts';
-import { h } from './ui.ts';
+import { fact, facts, h, key, meter, say } from './panel.ts';
 
 /** All that is seen of the Flight controller on screen: what it says on the bench, its keys, and the row below the sky while it flies. */
-const line = (name: string, value: string) => h('div', { className: 'flex justify-between gap-7' }, h('span', {}, name), h('b', { className: 'text-md whitespace-nowrap tabular-nums' }, value));
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** What changes when the blades are set, in words. */
 export const bladesSay = (mirrors: number, trims: number) => [trims ? `${many(trims, 'propeller')} set for hovering` : '', mirrors ? `${trims ? mirrors : many(mirrors, 'propeller')} mirrored so that their twist cancels out` : ''].filter(Boolean).join(', ');
 
 /** What a Flight controller has found on this machine, and how it will fly. Null for other parts. */
 export function copterCard(m: Machine, p: Part | null, set: () => void): HTMLElement | null {
-  if (!p || !isPilot(p)) return null; const f = copterFacts(m)!, n = f.lift.lifters.length, fans = f.lift.lifters.reduce((s, l) => s + l.rotors.filter(r => r.lifts).length, 0), rows: HTMLElement[] = []; if (m.parts.find(isPilot) !== p) return h('div', { className: 'mb-6 rounded-box bg-paper px-9 pt-6 pb-7' }, h('small', { className: 'block leading-small' }, 'Another Flight controller flies this machine already. This one does no harm.'));
-  if (n) rows.push(line('Lifts at most', weight(f.carries)), line('Weighs', weight(f.mass)), line('Found', `${many(n, 'motor')}, ${many(fans, 'propeller')}`)); if (n > 2 && !f.bad) rows.push(line('Turns its nose', f.turns < 0.02 ? 'not by itself' : f.turns < 0.1 ? 'very slowly' : f.turns < 0.3 ? 'slowly' : 'quickly'));
+  if (!p || !isPilot(p)) return null; const f = copterFacts(m)!, n = f.lift.lifters.length, fans = f.lift.lifters.reduce((s, l) => s + l.rotors.filter(r => r.lifts).length, 0), rows: HTMLElement[] = []; if (m.parts.find(isPilot) !== p) return facts('Another Flight controller flies this machine already. This one does no harm.');
+  if (n) rows.push(fact('Lifts at most', weight(f.carries)), fact('Weighs', weight(f.mass)), fact('Found', `${many(n, 'motor')}, ${many(fans, 'propeller')}`)); if (n > 2 && !f.bad) rows.push(fact('Turns its nose', f.turns < 0.02 ? 'not by itself' : f.turns < 0.1 ? 'very slowly' : f.turns < 0.3 ? 'slowly' : 'quickly'));
   const todo = f.blades.size ? bladesSay(f.mirrors, f.trims) : '', says = [f.says, n && f.lift.others.length ? f.lift.others[0].why : '', todo ? p.tune !== 1 ? `When you press Space it gets better blades: ${todo}` : `Better blades: ${todo}` : ''].filter(Boolean).map(s => `${s}.`).join(' ');
-  return h('div', { className: 'mb-6 rounded-box bg-paper px-9 pt-6 pb-7' }, ...rows, h('small', { className: `block leading-small ${rows.length ? 'mt-4' : ''}` }, says), !!todo && h('button', { className: 'btn mt-6', onclick: set }, 'Set the blades now'));
+  const e = facts(says, ...rows); if (todo) e.append(h('div', { className: 'row mt-8' }, key('Set the blades now', '', set))); return e;
 }
 
 /** The keys that fly it, among those of everything else. `first` is when the list has just been made from the channels of the engines. */
@@ -40,16 +39,21 @@ export function flyKeys(sim: Sim, i: Input, right: number, pad: PadState | null)
   i.drive = clamp(i.drive - pad.drive - pad.lift, -1, 1); i[up] = clamp(i[up] + pad.drive, -1, 1); i.side = clamp(i.side + pad.b, -1, 1); i.b = clamp(i.b - pad.b, -1, 1);
 }
 
+/** Why it does not fly as it should, in a few words, or nothing. */
+export function copterTrouble(sim: Sim): string {
+  const c = sim.copter; if (!c.part || !c.any) return ''; const lever = c.style === 'hold' ? KEY_NAMES[c.part.channel].slice(0, 1) : 'W';
+  return c.stuck > 1.2 && c.able < c.weight * 1.03 ? `too heavy: lifts ${weight(c.able)}, weighs ${weight(c.weight)}` : c.over ? c.back ? `on its back: hold ${lever} to turn over` : 'lying down: Backspace sets it upright' : c.flying && c.able < c.weight ? airAt(sim.pose(sim.m!.main).p[1]) < 0.9 ? 'the air is too thin to go higher' : 'not enough lift to stay up' : c.flying && c.spins ? 'its propellers twist it round' : '';
+}
 /** While flying: how high it is, and how hard its motors have to work. */
 export class CopterHud {
-  private high = h('b', { className: 'min-w-44 tabular-nums' }); private bar = h('i', {}); private word = h('span', {}); private bad = h('b', { className: 'text-alarm' }); private said = ''; private box: HTMLElement; private shown = -1;
-  constructor(root: HTMLElement) { this.box = h('span', { className: 'sheet absolute bottom-full left-0 mb-8 flex items-center gap-10 px-12 py-6 whitespace-nowrap', hidden: true, title: 'How much of their lift the propellers need to stay up' }, this.high, this.word, h('span', { className: 'gauge w-50' }, this.bar), this.bad); root.querySelector('.dash')!.append(this.box); }
+  private high = h('b', { className: 'min-w-44' }); private m = meter(); private word = h('span', { className: 'text-label' }); private bad = h('b', { className: 'bad' }); private said = ''; private box: HTMLElement; private shown = -1;
+  constructor(stack: HTMLElement) { this.box = h('div', { className: 'screen readings', hidden: true, title: 'How much of their lift the propellers need to stay up' }, this.high, h('span', {}, this.word, this.m.e), this.bad); stack.prepend(this.box); }
   hide() { this.box.hidden = true; this.said = ''; this.shown = -1; }
   /** True when keys mean something else from now on. */
   update(sim: Sim): boolean {
     const c = sim.copter; if (!c.part || !c.any) { this.box.hidden = true; return false; }
-    const lever = c.style === 'hold' ? KEY_NAMES[c.part.channel].slice(0, 1) : 'W', needs = clamp(c.weight / Math.max(c.able, 1e-6), 0, 1), heavy = c.stuck > 1.2 && c.able < c.weight * 1.03, up = Math.max(0, Math.round(c.clear)), wrong = heavy ? `too heavy: lifts ${weight(c.able)}, weighs ${weight(c.weight)}` : c.over ? c.back ? `on its back: hold ${lever} to turn over` : 'lying down: ⌫ sets it upright' : c.flying && c.able < c.weight ? airAt(sim.pose(sim.m!.main).p[1]) < 0.9 ? 'the air is too thin to go higher' : 'not enough lift to stay up' : c.flying && c.spins ? 'its propellers twist it round' : '';
-    const said = `${c.flying ? up > 55 && sim.pose(sim.m!.main).p[1] > 300 ? 'Flying' : `${up} up` : 'Ready'}|${c.flying ? 'motors' : `${lever} takes off`}|${Math.round(needs * 20) * 5}|${wrong}`; if (said !== this.said) { this.said = said; const [a, b, w, x] = said.split('|'); this.high.textContent = a; this.word.textContent = b; this.bar.style.width = `${w}%`; (this.bar.parentElement as HTMLElement).hidden = !c.flying; this.bad.textContent = x; this.bad.hidden = !x; } this.box.hidden = false;
+    const lever = c.style === 'hold' ? KEY_NAMES[c.part.channel].slice(0, 1) : 'W', needs = clamp(c.weight / Math.max(c.able, 1e-6), 0, 1), up = Math.max(0, Math.round(c.clear)), wrong = copterTrouble(sim), high = c.flying ? up > 55 && sim.pose(sim.m!.main).p[1] > 300 ? 'Flying' : `${up} up` : 'Ready', part = Math.round(needs * 20) * 5;
+    const said = `${high}|${c.flying}|${lever}|${part}|${wrong}`; if (said !== this.said) { this.said = said; say(this.high, high); say(this.word, c.flying ? 'motors' : `${lever} takes off`); this.m.bar.style.width = `${part}%`; this.m.e.hidden = !c.flying; say(this.bad, wrong); this.bad.hidden = !wrong; } this.box.hidden = false;
     const mode = c.flying ? 1 : 0, changed = this.shown >= 0 && mode !== this.shown; this.shown = mode; return changed && c.rolls;
   }
 }

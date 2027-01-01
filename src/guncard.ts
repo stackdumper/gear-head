@@ -13,12 +13,11 @@ import type { Lever } from './rockets.ts';
 import { myMotors } from './follow.ts';
 import type { Sim } from './sim.ts';
 import { SPEED, push, weight } from './units.ts';
-import { h } from './ui.ts';
+import { cap, fact as line, facts as card, h, meter } from './panel.ts';
 import { isSight } from './mounts.ts';
 import { sightCard } from './sightcard.ts';
 
 const speed = (v: number) => `${v < 9.95 ? (v * SPEED.each).toFixed(1) : Math.round(v * SPEED.each)} ${SPEED.name}`, near = (n: number) => (n >= 100 ? Math.round(n / 10) * 10 : Math.round(n));
-const line = (name: string, value: string) => h('div', { className: 'flex justify-between gap-7' }, h('span', {}, name), h('b', { className: 'text-md whitespace-nowrap tabular-nums' }, value)), card = (says: string, ...lines: HTMLElement[]) => h('div', { className: 'mb-6 rounded-box bg-paper px-9 pt-6 pb-7' }, ...lines, h('small', { className: 'mt-4 block leading-small' }, says));
 /** What the whole gun does, beside its breech or its barrel; or a rocket motor or a warhead. Null for anything else, or while it is not a gun yet. */
 export function gunCard(m: Machine, p: Part): HTMLElement | null {
   if (isSight(p)) return sightCard(m, p);
@@ -55,15 +54,16 @@ function fuels(sim: Sim): { p: Part; title: string; word?: string; full: () => n
 }
 /** While driving: a little bar for each gun that fills up as it is loaded, and for a rocket how far each throttle is open, the fuel that is left, and how high it is. */
 export class GunHud {
-  private box = h('span', { className: 'sheet absolute bottom-full left-1/2 mb-8 flex -translate-x-1/2 items-center gap-10 px-12 py-6 whitespace-nowrap', hidden: true }); private bars: HTMLElement[] = []; private tall = h('b', { className: 'tabular-nums', hidden: true }); private keys = '';
-  constructor(root: HTMLElement) { root.querySelector('.dash')!.append(this.box); }
+  private box = h('div', { className: 'screen readings', hidden: true }); private bars: HTMLElement[] = []; private tall = h('b', { hidden: true }); private keys = '';
+  constructor(stack: HTMLElement) { stack.prepend(this.box); }
   hide() { this.box.hidden = true; this.keys = ''; }
   /** How high a rocket is now, in the same row; nothing on the ground. */
   high(up: number | null, best: number, more = '') { const t = up === null ? '' : `${Math.round(Math.max(0, up))} up${best ? ` · record ${Math.round(best)}` : ''}${more && ` · ${more}`}`; if (this.tall.textContent !== t) { this.tall.textContent = t; if (up !== null) this.box.hidden = false; } if (!this.tall.isConnected && up !== null) this.box.append(this.tall); this.tall.hidden = up === null; }
   update(sim: Sim) {
     // A gun that loads itself in a moment is always ready, so its bar stays full instead of flickering.
     const list = [...sim.guns.list.filter(g => g.length && !g.blocked).map(g => ({ p: g.breech, title: 'Loaded when the bar is full', full: () => (kindOf(g.breech).every ? 1 : sim.guns.loaded(g)) })), ...fuels(sim)].slice(0, 7), keys = list.map(g => `${g.p.uid}${g.p.channel}`).join(); if (keys !== this.keys) {
-      this.keys = keys; this.box.hidden = !list.length; this.bars = list.map(() => h('i', {})); this.box.replaceChildren(...list.map((g, i) => h('span', { className: 'flex items-center gap-5', title: g.title }, 'word' in g && g.word ? String(g.word) : h('kbd', {}, KEY_NAMES[g.p.channel]), h('span', { className: 'gauge w-50' }, this.bars[i]))));
+      this.keys = keys; this.box.hidden = !list.length; const all = list.map(() => meter()); this.bars = all.map(m => m.bar); let last: HTMLElement | null = null; this.box.replaceChildren(); // the fuel stands with the throttle that burns it
+      list.forEach((g, i) => { const word = 'word' in g && g.word ? h('span', { className: 'text-label' }, String(g.word)) : null, e = word && last ? last : h('span', {}); all[i].e.title = g.title; e.append(word ?? cap(KEY_NAMES[g.p.channel]), all[i].e); if (e !== last) this.box.append(e); last = e; });
     }
     list.forEach((g, i) => { const t = `${Math.round(g.full() * 100)}%`; if (this.bars[i].style.width !== t) this.bars[i].style.width = t; });
   }

@@ -1,214 +1,265 @@
-/* Tailwind CSS v4, without its default theme: every colour, size and breakpoint there is stands in @theme below. */
+/* Tailwind CSS v4, without its default theme: every colour, size and breakpoint there is stands in @theme below.
+   The interface is one instrument: warm grey faceplates with off-white keys on them, near-black displays for what is live, and few colours that each mean one thing.
+   Orange is what is on or what to do now, red is danger, green is done. Yellow is not ours: it belongs to the world, for where things go. */
 @layer theme, base, components, utilities;
 @import 'tailwindcss/preflight.css' layer(base);
 @import 'tailwindcss/utilities.css' layer(utilities) source('.');
+
+@font-face { font-family: 'Geist Mono'; font-weight: 500; font-display: swap; src: url('./fonts/geist-mono-500.woff2') format('woff2'); }
+@font-face { font-family: 'Geist Mono'; font-weight: 600 700; font-display: swap; src: url('./fonts/geist-mono-600.woff2') format('woff2'); }
 
 @theme {
   /* One step is one pixel: p-14 is 14px, w-232 is 232px. */
   --spacing: 1px;
 
-  --color-ink: #1d2a33;
-  --color-muted: #4b6070;
-  --color-page: #d7e8f0;
-  --color-page2: #c2dae6;
-  --color-paper: #f7fbfd;
+  --color-ink: #191a1c; /* text, and everything that is pressed in */
+  --color-plate: #e5e2da; /* faceplates */
+  --color-key: #f8f6f1; /* keys, tiles and fields */
+  --color-screen: #1d1e20; /* displays */
+  --color-glow: #f4f1e8; /* what stands on a display */
+  --color-signal: #ff6a1a; /* on, chosen, now */
+  --color-signal-deep: #b54200;
+  --color-danger: #c42d1c;
+  --color-danger-deep: #7c1409;
+  --color-good: #2f9455;
+  --color-marker: #ffc22e; /* the yellow of the world: where things go on the bench, and on target */
   --color-white: #fff;
-  --color-yellow: #ffc22e; /* yellow means now */
-  --color-yellow-light: #ffd05c;
-  --color-gold: #e3a400;
-  --color-note: #ffe3a3;
-  --color-red: #d9483b;
-  --color-alarm: #a52b20; /* text that warns */
-  --color-strain: #8f0d14;
-  --color-torque: #3d7ea6;
-  --color-torque-text: #2f6789;
-  --color-power: #d9483b;
-  --color-power-text: #b93426;
-  --color-lift: #2f8fd0;
-  --color-backdrop: #f0dcc0; /* behind the game, before it is drawn */
+  --color-lift: #8fc7e8; /* lift, on a plan of the machine */
+  --color-backdrop: #d5d1c7; /* behind the game, before it is drawn */
 
   --font-sans: 'Barlow Semi Condensed', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, Menlo, Consolas, monospace; /* for figures, key caps and the small names on a panel */
   --default-font-family: var(--font-sans);
-  --default-mono-font-family: var(--font-sans); /* for key caps */
+  --default-mono-font-family: var(--font-mono);
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
 
-  --text-key: 12px;
+  --text-tiny: 11px; /* in the mono face only */
   --text-xs: 13px;
   --text-sm: 14px;
   --text-base: 15px;
-  --text-md: 16px;
   --text-lg: 17px;
-  --text-xl: 18px;
-  --text-2xl: 19px;
   --text-title: 20px;
-  --text-sign: 21px;
-  --text-count: 24px;
-  --text-clock: 26px;
-  --text-speed: 38px;
+  --text-clock: 24px;
+  --text-speed: 34px;
 
-  --leading-tight: 1.1;
-  --leading-head: 1.15;
-  --leading-tag: 1.2;
-  --leading-small: 1.25;
-  --leading-body: 1.35;
+  --leading-none: 1;
+  --leading-tight: 1.12;
+  --leading-small: 1.28;
+  --leading-body: 1.38;
 
-  --radius-bar: 4px;
+  --radius-bar: 2px;
+  --radius-cap: 4px;
   --radius-key: 5px;
-  --radius-tip: 6px;
-  --radius-box: 7px;
-  --radius-btn: 8px;
-  --radius-tab: 9px;
-  --radius-sheet: 10px;
+  --radius-plate: 8px;
 
-  --shadow-chosen: 0 0 0 2px var(--color-page), 0 0 0 4px var(--color-ink);
+  --shadow-plate: 0 0 0 1px rgb(25 26 28 / 0.5), 0 3px 0 1px rgb(25 26 28 / 0.42);
 
   --breakpoint-desk: 761px; /* max-desk: is for phones, up to 760px wide. ui.ts asks the same of innerWidth */
 
-  --default-transition-duration: 0.3s;
-  --default-transition-timing-function: ease;
+  --default-transition-duration: 0.18s;
+  --default-transition-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
   --transition-duration-flash: 0.4s;
 }
+/* What a block takes its colours from. On a display all of it turns over, so that every block works on both. */
+@theme inline {
+  --color-face: var(--face);
+  --color-text: var(--text);
+  --color-label: var(--label);
+  --color-hair: var(--hair);
+  --color-well: var(--well);
+  --color-alarm: var(--alarm);
+  --color-fine: var(--fine);
+}
 
-/* State that the code switches with classList: on:bg-yellow. */
+/* State that the code switches with classList: on:bg-ink. */
 @custom-variant on (&.on);
 /* Also after a tap. Tailwind leaves hover out on touch screens. */
 @custom-variant hover (&:hover);
 
 @layer base {
-  html { -webkit-tap-highlight-color: revert; -webkit-text-size-adjust: revert; }
+  :root, .plate { --face: var(--color-plate); --text: var(--color-ink); --label: #55534c; --hair: #bdb8ac; --well: #cfcbc0; --cap: var(--color-key); --edge: #8f8a7e; --alarm: #a32313; --fine: #1c6a3a; --in: var(--color-ink); --on-in: #fff; }
+  .screen { --face: var(--color-screen); --text: var(--color-glow); --label: #b3afa4; --hair: #47474a; --well: #3b3c3f; --cap: #323336; --edge: #0c0c0d; --alarm: #ff8d79; --fine: #7fd6a0; --in: var(--color-glow); --on-in: var(--color-ink); }
+  html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: revert; }
   html, body, #app { @apply h-full overflow-hidden; }
   body { @apply bg-backdrop text-base leading-body font-medium text-ink select-none; }
-  button { @apply cursor-pointer; }
-  button, input, textarea { @apply focus-visible:outline-3 focus-visible:outline-offset-1 focus-visible:outline-yellow; }
-  ::placeholder { color: revert; opacity: revert; }
+  button, summary { @apply cursor-pointer; }
+  :focus-visible { outline: 2px solid var(--color-signal); outline-offset: 2px; }
+  ::placeholder { color: var(--label); opacity: 1; }
   b, h2, h3 { @apply font-bold; }
-  h2 { @apply mb-3 text-title leading-head; }
-  h3 { @apply mt-16 mb-6 text-lg; }
-  small { font-size: smaller; }
-  kbd { @apply inline-block min-w-20 rounded-key border-[1.5px] border-b-3 border-ink bg-paper px-5 pt-4 pb-3 text-center text-key leading-none font-semibold; }
+  h2 { @apply text-title leading-tight; }
+  h3 { @apply text-base font-bold; }
+  small { @apply text-xs; }
+  kbd { @apply inline-grid h-18 min-w-18 shrink-0 place-items-center rounded-cap px-4 font-mono text-tiny leading-none font-semibold whitespace-nowrap; background: var(--cap); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge), inset 0 -2px 0 0 var(--edge); padding-bottom: 2px; }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; } }
 }
 
-@keyframes cheer { 50% { background: var(--color-yellow); transform: scale(1.04); } }
+@keyframes arrive { from { opacity: 0; translate: 0 -6px; } }
+@keyframes blink { 50% { opacity: 0.25; } }
 
-/* What is used in several places, or has parts and states of its own. Utilities on the element win over all of this. */
+/* The blocks. Utilities on the element win over all of this. */
 @layer components {
   canvas.view { @apply fixed inset-0 size-full touch-none outline-none; }
   .hud { @apply pointer-events-none fixed inset-0; }
   .hud > * { @apply pointer-events-auto absolute; }
+  .icon { @apply shrink-0; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
-  .sheet { @apply rounded-sheet border-2 border-ink bg-page; }
+  /* ---- surfaces ---- */
+  .plate { @apply rounded-plate bg-face text-text shadow-plate; }
+  .screen { @apply rounded-plate bg-face text-text; }
+  .hud > .screen, .stack > .screen { box-shadow: 0 0 0 1px rgb(244 241 232 / 0.24); }
+  /* holes of a loudspeaker: the quiet part of a header */
+  .grille { @apply min-h-16 flex-1 self-stretch; background: radial-gradient(circle, var(--hair) 1.4px, transparent 1.9px) 0 50% / 7px 7px; }
+  /* keep clear: where something is wrong or breaks */
+  .hazard { background: repeating-linear-gradient(-45deg, var(--color-ink) 0 6px, var(--color-marker) 6px 12px); }
+
+  /* ---- keys ---- */
   .btn {
-    @apply min-h-36 rounded-btn border-2 border-ink bg-paper px-11 py-5 font-semibold hover:bg-white active:translate-y-1;
-    &.on { @apply bg-yellow; }
-    &:disabled { @apply cursor-default opacity-40; }
+    @apply relative inline-flex min-h-32 items-center justify-center gap-7 rounded-key px-10 text-center leading-tight font-semibold;
+    background: var(--cap); color: var(--text); box-shadow: inset 0 0 0 1px var(--hair), 0 2px 0 0 var(--edge); margin-bottom: 2px; transition: translate 0.06s, box-shadow 0.06s, background-color 0.12s;
+    &:hover { background: color-mix(in srgb, var(--cap), var(--text) 9%); }
+    &:active, &.on { translate: 0 2px; box-shadow: inset 0 0 0 1px var(--hair), 0 0 0 0 var(--edge); }
+    &.on { background: var(--in); color: var(--on-in); --label: #c9c5ba; }
+    &.on kbd { --cap: #3a3b3e; --text: #fff; --edge: #6d6d70; }
+    &:disabled { @apply cursor-default; color: color-mix(in srgb, var(--text), var(--face) 52%); background: transparent; box-shadow: inset 0 0 0 1px var(--hair); translate: 0 2px; }
+    &.bare { @apply w-34 px-0; }
+    &.danger { color: var(--alarm); }
+    &.sure { @apply bg-danger text-white; }
   }
-  .row {
-    @apply flex flex-wrap gap-4;
-    .btn { @apply min-h-32 px-9 py-3; }
+  /* the one that matters most */
+  .btn.main {
+    @apply bg-signal text-ink; box-shadow: inset 0 0 0 1px rgb(25 26 28 / 0.28), 0 3px 0 0 var(--color-signal-deep);
+    &:hover { background: color-mix(in srgb, var(--color-signal), #fff 16%); } &:active { translate: 0 3px; box-shadow: inset 0 0 0 1px rgb(25 26 28 / 0.28); }
+    &:disabled { background: color-mix(in srgb, var(--color-signal), var(--color-plate) 72%); color: #6d5c50; }
+    kbd { --cap: transparent; --edge: rgb(25 26 28 / 0.55); --text: var(--color-ink); }
   }
-  .field { @apply rounded-btn border-2 border-ink bg-paper select-text; }
-  .name { @apply min-h-36 px-10 py-3 text-lg font-bold; }
-  .lab { @apply font-semibold; }
-  .gauge {
-    @apply h-7 overflow-hidden rounded-bar bg-page2;
-    i { @apply block h-full rounded-bar bg-ink; }
-  }
-  .needle { @apply shrink-0 bg-red; clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%); }
-  .tag {
-    @apply pointer-events-none top-0 left-0 grid rounded-box bg-ink px-9 pt-3 pb-4 text-sm leading-tag font-medium text-white;
-    b { @apply text-xl tabular-nums; }
-  }
-  .map { @apply mx-auto block h-auto w-[min(100%,(100vh-400px)*1.55)] cursor-grab touch-none rounded-btn border-2 border-ink; }
+  .lamp { @apply block size-7 shrink-0 rounded-full; background: var(--well); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.38); &.on, .on > & { background: var(--color-signal); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.3), 0 0 0 2px rgb(255 106 26 / 0.28); } &.good { background: var(--color-good); box-shadow: 0 0 0 2px rgb(47 148 85 / 0.28); } &.bad { background: var(--color-danger); box-shadow: 0 0 0 2px rgb(196 45 28 / 0.3); } }
+  .row { @apply flex flex-wrap gap-4; .btn { @apply grow; } &.tight .btn { @apply grow-0; } }
+  /* keys in one strip on a plate of their own; a thin line stands between groups */
+  .strip { @apply flex items-center gap-3 px-6 pt-5 pb-6; .btn { @apply min-h-32 px-9; } .btn.bare { @apply px-0; } > hr { @apply mx-3 h-22 w-1 shrink-0 border-0 bg-hair; } }
+  .caps { @apply inline-flex gap-2; }
+  .hint { @apply inline-flex items-center gap-6 text-sm leading-tight whitespace-nowrap; .caps + .caps { @apply ml-2; } }
 
-  /* a part in the tray */
-  .part {
-    @apply relative min-h-105 min-w-66 flex-[0_1_88px] rounded-btn border-2 border-transparent bg-paper pt-3 pb-5 text-center text-sm leading-tight font-semibold hover:border-muted max-desk:flex-[0_0_74px];
-    &.on { @apply border-ink bg-yellow; }
-    img { @apply pointer-events-none mx-auto mb-1 aspect-square w-64; }
-    i { @apply absolute top-3 left-6 text-key leading-[normal] text-muted not-italic; }
-    &.on i { @apply text-ink; }
-    small { @apply block text-xs font-medium; }
+  /* ---- settings ---- */
+  .lab { @apply text-xs leading-tight font-medium text-label; }
+  .val { @apply font-mono text-xs leading-tight font-semibold whitespace-nowrap tabular-nums; }
+  .setting { @apply mt-9; > .lab { @apply mb-4; } }
+  /* a stepped setting: joined keys, of which one is pressed in and carries the mark */
+  .steps {
+    @apply flex flex-wrap gap-1 overflow-hidden rounded-key p-1; background: var(--edge);
+    .btn { @apply m-0 min-h-28 min-w-34 grow rounded-none px-6 py-3 text-sm; box-shadow: none; translate: none; }
+    .btn:active { background: color-mix(in srgb, var(--cap), var(--text) 22%); }
+    .btn.on { background: var(--in); box-shadow: inset 0 -3px 0 0 var(--color-signal); }
+    .btn:first-child { border-radius: 4px 0 0 4px; } .btn:last-child { border-radius: 0 4px 4px 0; }
+    .btn:focus-visible { outline-offset: -3px; }
   }
+  .says { @apply text-sm leading-small; text-wrap: pretty; }
+  /* off and on, as a sliding switch */
+  .switch {
+    @apply flex min-h-32 w-full items-center justify-between gap-10 text-left text-sm leading-tight font-semibold;
+    i { @apply relative h-18 w-36 shrink-0 rounded-cap transition-colors after:absolute after:top-2 after:left-2 after:h-14 after:w-16 after:rounded-bar after:transition-[translate]; background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); }
+    i::after { background: var(--color-key); box-shadow: inset 0 0 0 1px var(--edge), inset 7px 0 0 -6px var(--edge), inset -7px 0 0 -6px var(--edge); }
+    &[aria-checked='true'] i { background: var(--color-signal); &::after { translate: 16px 0; } }
+  }
+  .slide {
+    @apply mt-9 grid cursor-pointer grid-cols-[1fr_auto] items-baseline gap-x-8 gap-y-5;
+    input { @apply col-span-2 m-0 h-20 w-full cursor-pointer appearance-none rounded-key bg-transparent; }
+    input::-webkit-slider-runnable-track { height: 6px; border-radius: 2px; background: linear-gradient(90deg, var(--text) var(--at, 50%), var(--well) 0); box-shadow: 0 0 0 1px var(--edge); }
+    input::-moz-range-track { height: 6px; border-radius: 2px; background: linear-gradient(90deg, var(--text) var(--at, 50%), var(--well) 0); box-shadow: 0 0 0 1px var(--edge); }
+    input::-webkit-slider-thumb { appearance: none; width: 14px; height: 20px; margin-top: -7px; border-radius: 3px; background: linear-gradient(90deg, transparent 6px, var(--color-signal) 6px 8px, transparent 8px), var(--color-key); box-shadow: inset 0 0 0 1px var(--color-ink), 0 2px 0 0 rgb(25 26 28 / 0.45); }
+    input::-moz-range-thumb { width: 14px; height: 20px; border: 0; border-radius: 3px; background: linear-gradient(90deg, transparent 6px, var(--color-signal) 6px 8px, transparent 8px), var(--color-key); box-shadow: inset 0 0 0 1px var(--color-ink), 0 2px 0 0 rgb(25 26 28 / 0.45); }
+  }
+  .field { @apply rounded-key bg-key px-9 text-ink select-text; box-shadow: inset 0 0 0 1px var(--edge), inset 0 2px 0 0 rgb(25 26 28 / 0.12); }
+  .name { @apply h-32 font-semibold; }
+  /* keys that turn a part, one group for every axis */
+  .turns { @apply mt-9 grid grid-cols-3 gap-6; > div { @apply grid grid-cols-2 gap-3; } .lab { @apply col-span-2 flex items-center gap-5; } .btn { @apply min-h-30 px-0; } &.two { @apply grid-cols-2; } }
+
+  /* ---- what there is to read ---- */
+  .fact { @apply flex min-h-22 flex-wrap items-center justify-between gap-x-8 border-b border-hair/70 py-2; .val { @apply ml-auto; } &:last-of-type { @apply border-b-0; } &.barred { @apply grid grid-cols-[minmax(58px,auto)_1fr_minmax(64px,auto)]; .val { @apply text-right; } } }
+  .facts { @apply mt-10 border-t-2 border-text pt-3; .says { @apply mt-5; } .big { @apply mt-4 block text-title leading-tight; } .big + .says { @apply mt-2; } .part-of { @apply mt-6 text-sm font-bold; } }
+  .gauge { @apply relative block h-8 overflow-hidden rounded-bar; background: var(--well); i { @apply block h-full; background: var(--text); } &::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 5px, var(--face) 5px 6px); } }
+  .needle { @apply block h-18 w-14 shrink-0 bg-signal; clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%); }
+  .dial { @apply grid size-34 shrink-0 place-items-center rounded-full; background: var(--color-screen); box-shadow: inset 0 0 0 1px #000, 0 0 0 2px var(--well); &.small { @apply size-22; .needle { @apply h-12 w-10; } } }
+  .badge { @apply inline-block rounded-bar bg-ink px-5 py-2 font-mono text-tiny leading-none font-semibold text-glow tabular-nums; }
+  .fold { @apply mt-10; summary { @apply flex min-h-24 list-none items-center justify-between rounded-bar border-t border-hair pt-4 text-xs font-semibold text-label hover:text-text after:font-mono after:text-base after:leading-none after:content-['+']; } summary::-webkit-details-marker { display: none; } &[open] summary { @apply after:content-['–']; } }
+  .tip { @apply pointer-events-none max-w-280 translate-x-16 translate-y-14 rounded-cap bg-screen px-9 py-5 text-sm leading-small font-semibold text-glow; box-shadow: 0 0 0 1px rgb(244 241 232 / 0.25); &.bad { @apply bg-danger text-white before:mr-6 before:font-mono before:content-['×']; } }
+  .tag { @apply pointer-events-none top-0 left-0 grid gap-1 rounded-cap bg-screen px-8 py-5 text-xs leading-tight text-glow; box-shadow: 0 0 0 1px rgb(244 241 232 / 0.25); b { @apply font-mono text-base tabular-nums; } &.near { @apply bg-danger text-white; } &.pinned { box-shadow: 0 0 0 2px var(--color-signal); } }
+  .map { @apply mx-auto block h-auto w-full cursor-grab touch-none rounded-key active:cursor-grabbing; box-shadow: 0 0 0 1px var(--color-ink); }
+
+  /* ---- where things stand ---- */
+  .top { @apply top-12 left-12; }
+  .go { @apply top-12 right-12 flex items-start gap-8; }
+  /* slips and cards stand in two columns under the keys, and start another column when one is full */
+  .side-a, .side-b { @apply pointer-events-none top-66 flex max-h-[calc(100vh-270px)] flex-col flex-wrap gap-10 *:pointer-events-auto; }
+  .side-a { @apply left-12 content-start items-start; } .side-b { @apply right-12 flex-wrap-reverse content-start items-end; }
+  .driving > .side-a { @apply top-12 max-h-[calc(100vh-100px)]; } .driving > .side-b { @apply max-h-[calc(100vh-150px)]; }
+  .slip { @apply w-264 px-12 pt-9 pb-11; .head { @apply flex w-full items-center gap-10 rounded-key text-left leading-tight; } .more { @apply mt-7; } &.folded:not(:hover, :focus-within) { @apply py-7; .more, .lab { @apply hidden; } } }
+  /* what flies high needs no errands; and a rocket on the bench has nothing to say once it is out */
+  .side-a:has(> .orbitcard:not([hidden])) > .slip:not(.orbitcard), .flying > .rocketcard { @apply hidden; }
+  .orbitcard.now { box-shadow: 0 0 0 2px var(--color-signal); } .orbitcard.party { animation: blink 0.35s 3; }
+  .panel { @apply w-264 px-12 pt-10 pb-12; h2 { @apply text-lg; } > .says { @apply mt-6; } }
+  .scroll { @apply overflow-y-auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+  .toast { @apply pointer-events-none top-66 left-1/2 z-5 grid w-max max-w-[min(440px,100vw-24px)] -translate-x-1/2 grid-cols-[auto_1fr] items-baseline gap-x-10 px-14 pt-8 pb-10 text-base leading-small transition-opacity; animation: arrive 0.22s; .lamp { @apply translate-y-[-1px]; } small { @apply col-2 text-sm leading-small text-label; } &.broke { @apply overflow-hidden pt-16; } > .hazard { @apply absolute inset-x-0 top-0 h-7; } > .ask { @apply col-span-2 mt-6; } }
+  .hud:has(.veil) .toast { @apply top-auto bottom-24; }
+  .hud:has(.linebox:not([hidden])) .toast { @apply top-160; }
+  .onboard .toast { @apply top-12; }
+
+  /* the bench: parts in the tray */
+  .tray { @apply bottom-12 left-1/2 w-[min(1040px+max(0px,(100vw-1440px)*1.1),1600px,100vw-24px)] -translate-x-1/2; }
+  .tabs { @apply flex px-6 pt-5; }
+  .tab { @apply relative min-h-28 grow rounded-t-key px-6 text-sm leading-none font-semibold whitespace-nowrap text-label hover:bg-hair/45 hover:text-text on:bg-ink on:text-glow on:after:absolute on:after:inset-x-0 on:after:bottom-0 on:after:h-3 on:after:bg-signal; }
+  .bin { @apply flex gap-4 overflow-x-auto border-t-2 border-ink bg-well px-6 pt-6 pb-7; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+  /* more of them to either side */
+  .more-parts { @apply absolute top-1/2 z-1 m-0 h-60 min-h-0 w-26 -translate-y-1/2 px-0; &.before { @apply left-3; } &.after { @apply right-3; } }
+  .part {
+    @apply relative flex min-h-84 max-w-126 min-w-70 flex-[1_0_70px] flex-col items-center rounded-key bg-key px-2 pt-2 pb-5 text-center text-xs leading-[1.05] font-semibold max-desk:flex-[0_0_72px]; box-shadow: inset 0 0 0 1px var(--hair), 0 2px 0 0 var(--edge); transition: translate 0.06s, box-shadow 0.06s;
+    img { @apply pointer-events-none size-54 shrink-0; } .word { @apply my-auto; } .no { @apply absolute top-4 left-5 font-mono text-tiny leading-none font-medium text-label; } small { @apply block font-mono text-tiny font-medium text-label; }
+    &:hover { box-shadow: inset 0 0 0 2px var(--edge), 0 2px 0 0 var(--edge); } &:active { translate: 0 2px; box-shadow: inset 0 0 0 1px var(--hair); }
+    &.on { translate: 0 2px; box-shadow: inset 0 0 0 2px var(--color-ink), inset 0 -5px 0 0 var(--color-signal); .no { @apply text-ink; } }
+  }
+  .swatch { @apply size-20 rounded-cap; box-shadow: inset 0 0 0 1px rgb(25 26 28 / 0.55), inset 0 -3px 0 0 rgb(25 26 28 / 0.22); &:hover { scale: 1.12; } &.on { box-shadow: inset 0 0 0 1px rgb(25 26 28 / 0.55), 0 0 0 2px var(--color-plate), 0 0 0 4px var(--color-ink); } }
+  .foot { @apply flex min-h-32 items-center gap-16 px-10 py-3; }
+
+  /* out of doors: the instruments along the lower edge */
+  .dash { @apply pointer-events-none inset-x-12 bottom-12 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-12 *:pointer-events-auto; }
+  .stack { @apply pointer-events-none flex flex-col items-center gap-6 *:pointer-events-auto; }
+  .readings { @apply flex max-w-560 flex-wrap items-center justify-center gap-x-14 gap-y-6 px-12 py-6 text-sm leading-tight whitespace-nowrap; > span { @apply flex items-center gap-7; } .gauge { @apply w-54; } b { @apply font-mono text-xs font-semibold tabular-nums; } .bad { @apply font-sans text-sm text-alarm; } }
+  .speed { @apply min-w-66 text-right font-mono text-speed leading-none font-semibold tracking-[-0.04em] tabular-nums; }
+  .gear { @apply grid h-24 min-w-22 place-items-center rounded-bar px-4 font-mono text-sm leading-none font-semibold text-label on:bg-signal on:text-ink; }
+  .keys { @apply flex max-w-[min(370px,100%)] flex-wrap items-center gap-x-14 gap-y-5 justify-self-end; .list { @apply contents; } > .btn { @apply ml-auto; } &.all .list { @apply grid w-full grid-cols-2 gap-x-14 gap-y-6; .hint { @apply items-start whitespace-normal; } } }
+  .prompt { @apply -order-1 flex items-center gap-9 rounded-plate bg-signal px-14 py-7 text-base font-bold whitespace-nowrap text-ink shadow-plate; kbd { --cap: transparent; --edge: rgb(25 26 28 / 0.6); --text: var(--color-ink); } &.calm { background: var(--color-plate); } }
+
+  /* seen from on board there is only the picture, what stands in it, and what cannot wait */
+  .onboard { > .side-a, > .side-b, > .go, > .dash:not(.asked) { @apply hidden; } > .dash.asked > :not(.keys) { @apply invisible; } .toast:not(.broke), .lap { @apply bg-transparent shadow-none; text-shadow: 1px 0 #10202b, -1px 0 #10202b, 0 1px #10202b, 0 -1px #10202b, 0 0 4px #10202b; box-shadow: none; small { color: inherit; } } }
+
+  /* who is about */
+  .robotmark { @apply pointer-events-none top-0 left-0 z-4 flex items-center gap-7 rounded-cap px-7 py-4 text-sm leading-none font-semibold whitespace-nowrap;
+    .who { @apply relative flex items-center gap-7; } .pips { @apply flex gap-2; i { @apply block size-7 rounded-full; background: currentColor; } } .health { @apply absolute -bottom-4 left-0 h-2; } .needle { @apply bg-glow; } &.cross .needle { @apply bg-signal; } .needle[hidden] { @apply hidden; } &.aims { @apply bg-danger text-white; .needle { @apply bg-white; } .who::before { @apply font-mono content-['!']; } } }
+  .hud:has(.veil) .robotmark { @apply hidden; }
+
+  /* ---- pages over the game ---- */
+  .veil { @apply inset-0 z-3 grid place-items-center bg-ink/45 p-16 max-desk:p-8; }
+  .page { @apply flex max-h-[calc(100vh-32px)] w-full flex-col overflow-hidden max-desk:max-h-[calc(100vh-16px)]; > header { @apply flex shrink-0 items-center gap-14 border-b border-hair px-18 pt-12 pb-10 max-desk:px-12; } > .body { @apply min-h-0 flex-1 px-18 pt-14 pb-20 max-desk:px-12; } h3 { @apply mt-22 mb-8 flex items-center gap-8 border-t-2 border-text pt-7 first:mt-0; } p + p { @apply mt-9; } }
+  .tiles { @apply grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-10; }
   /* a machine in the Garage */
   .card {
-    @apply flex flex-col overflow-hidden rounded-btn border-2 border-ink bg-paper;
-    .open { @apply flex flex-1 flex-col items-start px-10 pt-7 pb-8 text-left hover:bg-white focus-visible:-outline-offset-3; }
-    b { @apply text-lg; }
-    img { @apply mb-6 aspect-[8/5] w-full rounded-key bg-page2 object-contain; }
-    img:not([src]) { @apply invisible; }
-    > .btn { @apply min-h-32 rounded-none border-0 border-t-2 bg-page px-10 py-3 hover:bg-yellow active:translate-none; }
+    @apply flex flex-col overflow-hidden rounded-key bg-key; box-shadow: 0 0 0 1px var(--hair), 0 3px 0 0 var(--edge);
+    .open { @apply flex flex-1 flex-col items-start px-10 pb-9 text-left text-sm leading-small hover:bg-white focus-visible:-outline-offset-3; } b { @apply text-base; } img { @apply -mx-10 mb-7 aspect-[8/5] w-[calc(100%+20px)] max-w-none border-b border-hair bg-well object-contain p-6; } img:not([src]) { @apply invisible; }
+    > .btn { @apply m-0 min-h-30 rounded-none border-t border-hair text-sm text-label hover:text-text; box-shadow: none; translate: none; &.sure { @apply text-white; } }
   }
-  /* a setting that is on or off */
-  .switch {
-    @apply mt-6 flex w-full items-center justify-between gap-9 py-2 text-left font-semibold;
-    i { @apply relative h-21 w-38 shrink-0 rounded-[12px] border-2 border-ink bg-paper after:absolute after:top-2 after:left-2 after:size-13 after:rounded-full after:bg-ink; }
-    &[aria-checked='true'] i { @apply bg-yellow after:left-19; }
-  }
-  /* how much parts take: three buttons joined in one, and what the chosen one means */
-  .tough {
-    .steps { @apply flex; }
-    .steps .btn { @apply -ml-2 min-h-32 flex-1 rounded-none px-11 py-3 first:ml-0 first:rounded-l-btn last:rounded-r-btn; }
-    small { @apply mt-4 block min-h-[1.25em] text-sm leading-small font-medium; }
-    .modal & { @apply max-w-380; }
-    .readout & { @apply pointer-events-auto mt-8 before:mb-3 before:block before:font-semibold before:content-['When_parts_break']; }
-    .readout & .btn { @apply px-5 py-3; }
-    .toast & { @apply pointer-events-auto mx-auto mt-7 mb-2 max-w-330 before:mb-4 before:block before:text-base before:font-semibold before:content-['How_much_should_parts_take?']; }
-    .toast & .btn.on { @apply bg-ink text-white; }
-  }
-  .company {
-    .readout & { @apply before:content-['Runaway_robots']; }
-  }
-  .robotmark:has(~ .veil) { @apply hidden; }
-  .robotmark {
-    @apply pointer-events-none top-0 left-0 z-4 flex items-center gap-7 px-9 py-4 text-md whitespace-nowrap; .needle { @apply bg-lift; } &.cross .needle { @apply bg-red; } .needle[hidden] { @apply hidden; }
-    .who { @apply relative flex items-center gap-7; } .pips { @apply flex gap-2; i { @apply block size-9 rounded-full border-2 border-ink; background: currentColor; } } .health { @apply absolute -bottom-3 left-0 h-3 rounded-full; } &.inside { @apply px-7 py-1 text-sm; } &.aims { @apply border-red bg-red text-white; .needle { @apply bg-white; } }
-  }
-  .tabs .toughchip { @apply mr-9 mb-4 min-h-30 bg-paper px-9 py-1 whitespace-nowrap; }
-  /* turning on every axis: in columns, or close together in rows under the pad that moves the machine */
-  .turns {
-    @apply mt-7 flex gap-8;
-    > div { @apply grid flex-1 grid-cols-[1fr_1fr] gap-3; }
-    span { @apply col-[1/3] font-semibold whitespace-nowrap; }
-    .btn { @apply min-h-28 px-0 py-2 text-sm leading-none; }
-    .pad + & { @apply -mt-4 mb-7; }
-    .pad + & > div { @apply grid-cols-[auto_1fr_1fr] items-center; }
-    .pad + & span { @apply col-auto text-[0px]; }
-  }
+  .done-list { @apply grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-18 gap-y-7; li { @apply grid grid-cols-[auto_1fr] items-start gap-x-8 text-sm leading-small; > i { @apply mt-1 grid size-15 place-items-center rounded-bar; box-shadow: inset 0 0 0 1px var(--edge); background: var(--color-key); } &.done > i { @apply bg-good text-white; box-shadow: none; } small { @apply col-2 text-label; } } }
+}
 
-  /* running text in panels */
-  .modal p { margin-block: 1em; }
-  .side {
-    p { @apply mb-9; }
-    .lab { @apply mt-9 mb-4; }
-    .more { @apply mt-9 mb-7 leading-small; }
-    &.wide > div > .lab:first-child { @apply mt-0; }
+/* phones: one thing under another */
+@layer components {
+  @media (max-width: 760px) {
+    .top { @apply right-8 left-8 flex-wrap; .name { @apply w-auto flex-1; } .btn:not(.bare) { @apply px-7; } } .top.strip { @apply top-8; > hr { @apply hidden; } }
+    .go { @apply top-8 right-8 left-8 justify-end; kbd { @apply hidden; } .strip { @apply flex-wrap; > hr { @apply hidden; } } .btn { @apply whitespace-nowrap; } } .hud:not(.driving) > .go { @apply top-102; } .driving > .go { .strip { @apply max-w-246; } }
+    .side-a { @apply top-160 left-8; } .side-b { @apply top-auto right-8 bottom-196 max-h-[46vh]; } .driving > .side-a { @apply top-102 left-8; } .driving > .side-b { @apply top-102 right-8 bottom-auto max-h-[60vh]; }
+    .driving:has(> .side-b > :not([hidden])) > .side-a { @apply hidden; }
+    .tray { @apply bottom-8 w-[calc(100vw-16px)]; } .tabs { @apply overflow-x-auto; scrollbar-width: none; } .tab { @apply shrink-0 px-10; } .foot { @apply justify-between gap-8; }
+    .dash { @apply inset-x-8 bottom-8 grid-cols-[auto_minmax(0,1fr)] gap-8; > .stack { @apply order-first col-span-2; } > .strip { @apply flex-col items-stretch; } } .readings { @apply max-w-[calc(100vw-16px)]; } .keys .list { @apply grid w-full gap-y-5; .hint { @apply whitespace-normal; } } .keys.all .list { @apply grid-cols-1; }
+    .toast { @apply top-auto bottom-206; } .onboard .toast { @apply top-12 bottom-auto; }
   }
-  .readout button { @apply pointer-events-auto; }
-  .readout p {
-    @apply mt-4 leading-small;
-    &.bad { @apply font-semibold text-alarm; }
-  }
-
-  /* where panels stand that make way for others */
-  .toast { @apply top-84; }
-  .hud:has(.veil) .toast { @apply top-auto bottom-26; }
-  .hud:has(.linebox:not([hidden])) .toast { @apply top-172; }
-  .readout { @apply top-62 left-14 w-244; }
-  .rocketcard { @apply absolute top-62 left-14 w-244; p { @apply mt-6 leading-small; } small { @apply block text-sm text-muted; } }
-  .orbitcard { &.now { @apply bg-yellow; } &.good h2 { @apply text-[#1f6b39]; } &.party { animation: cheer 0.7s ease-in-out 5; } @media (prefers-reduced-motion: reduce) { &.party { animation: none; } } }
-  .hud:has(.orbitcard:not([hidden])) { .readout { @apply left-296; } > .sheet.top-14.left-14:not(.orbitcard) { @apply hidden; } }
-  .rocketrow { @apply flex items-baseline gap-10; span { @apply flex-1; } b { @apply min-w-60 text-right whitespace-nowrap tabular-nums; } }
-  .note:not([hidden]) ~ .rocketcard { top: var(--under, 134px); }
-  .hud:has(.readout:not([hidden]):not(.empty)) .rocketcard { @apply left-272; }
-  .hud.flying .rocketcard, .hud:has(.page:not([hidden])) .rocketcard, .hud:has(.veil) .rocketcard { @apply hidden; }
-  .readout.out { @apply top-78 right-14 left-auto w-272; }
-  .readout.empty { @apply hidden; }
-  .mudcard { @apply right-14 bottom-14 w-272 max-desk:bottom-210 max-desk:w-220; }
-  .note:not([hidden]) ~ .readout:not(.out) { top: var(--under, 134px); } /* set in ui.ts */
-  .dash { transition: opacity 0.5s; }
-  .onboard .dash { @apply pointer-events-none opacity-0; } /* set in fpv.ts */
-  .hud:has(.page:not([hidden])) .readout:not(.out) { @apply top-78 right-14 left-auto; }
-  .hud:has(.page:not([hidden])):has(.side:not([hidden])) .readout:not(.out) { @apply hidden; }
 }

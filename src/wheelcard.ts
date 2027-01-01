@@ -6,7 +6,7 @@ import { STUFF, chord, settle } from './mire.ts';
 import { isTrack } from './track.ts';
 import { TYRES } from './tyres.ts';
 import type { Tyre } from './tyres.ts';
-import { h } from './ui.ts';
+import { fact, h } from './panel.ts';
 import { weight } from './units.ts';
 import { degrees, roomOf } from './wheelroom.ts';
 
@@ -25,6 +25,6 @@ export function wheelFacts(p: PartSpec, m: Machine | null = null): WheelFacts {
   return { lines, grip: [['Road', pct(T.holds.earth)], ['Deck', pct(T.holds.hard)], ['Grass', pct(T.holds.grass)], ['Rock', pct(T.holds.rock)], ['Sand', pct(T.holds.sand)], ['Mud', pct(mud.holds)], ['Snow', pct(T.holds.snow)]], best: T.best, worst: T.worst, more: tracked ? 'It runs in a track now, so the track does the gripping.' : '' };
 }
 export function wheelCard(p: PartSpec, m: Machine | null = null): HTMLElement | null {
-  if (!defOf(p).wheel) return null; const f = wheelFacts(p, m), row = ([a, b]: [string, string]) => h('div', { className: 'flex justify-between gap-7' }, h('span', {}, a), h('b', { className: 'text-md whitespace-nowrap tabular-nums' }, b)), say = (a: string, b: string) => h('div', {}, h('b', {}, `${a} `), b);
-  return h('div', { className: 'wheelcard mb-6 rounded-box bg-paper px-9 pt-6 pb-7' }, say('Best:', f.best), say('Worst:', f.worst), h('div', { className: 'mt-4' }, ...f.lines.map(row)), ...(defOf(p).wheel!.tyre === 'all' ? [] : [h('small', { className: 'mt-4 block leading-small' }, 'Grip, in % of the All-terrain tyre'), h('div', { className: 'flex flex-wrap gap-x-10' }, ...f.grip.map(([a, b]) => h('span', { className: 'whitespace-nowrap' }, `${a} `, h('b', { className: 'tabular-nums' }, String(b)))))]), f.more ? h('small', { className: 'mt-4 block leading-small' }, f.more) : '');
+  if (!defOf(p).wheel) return null; const f = wheelFacts(p, m), say = (a: string, b: string) => h('p', { className: 'says' }, h('b', {}, `${a} `), b);
+  return h('div', { className: 'facts' }, say('Best:', f.best), say('Worst:', f.worst), h('div', { className: 'mt-5' }, ...f.lines.map(([a, b]) => fact(a, b))), ...(defOf(p).wheel!.tyre === 'all' ? [] : [h('p', { className: 'lab mt-8' }, 'Grip, in % of the All-terrain tyre'), h('div', { className: 'mt-4 grid grid-cols-4 gap-x-10 gap-y-5' }, ...f.grip.map(([a, b]) => h('span', {}, h('span', { className: 'lab block' }, a), h('b', { className: 'val' }, String(b)))))]), !!f.more && h('p', { className: 'says' }, f.more));
 }

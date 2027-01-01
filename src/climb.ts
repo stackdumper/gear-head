@@ -19,7 +19,7 @@ const minutes = (s: number) => (s < 99.5 ? `${Math.round(s)} s` : `${Math.floor(
 export class Climb {
   private ladder = new Ladder(); private orbit = new Orbit(); private card: OrbitCard; private lodger: Lodger; private e: Needs; private air = 1; private was: string[]; private ahead: Ahead | null = null; private holds: { m: Sim['m']; held: Holds } | null = null; private last = 0; private left = false; private aim: V3 | null = null; private turned = false; private sped = { side: 0, t: 0, gain: 0 }; private ends = { low: 0, high: 0 }; /** the most laps before this orbit */ private most = 0;
   /** how many times as fast time goes now */ quick = 1; private able = false;
-  constructor(scene: THREE.Scene, root: HTMLElement, e: Needs) { this.e = e; this.card = new OrbitCard(root); this.lodger = new Lodger(scene); this.was = e.store<string[]>('heights', []); }
+  constructor(scene: THREE.Scene, side: HTMLElement, e: Needs) { this.e = e; this.card = new OrbitCard(side); this.lodger = new Lodger(scene); this.was = e.store<string[]>('heights', []); }
   reset() { this.note(); this.ladder.reset(); this.orbit.reset(); this.lodger.reset(); this.card.hide(); this.ahead = this.holds = this.aim = null; this.last = 0; this.left = this.turned = this.able = false; this.quick = 1; this.hush(1); }
   private hush(air: number) { if (Math.abs(air - this.air) < 0.01 && !(air === 1 && this.air !== 1)) return; this.air = air; this.e.thin(air); }
   /** The first time is worth a few words and a chime. After that the name is enough. */

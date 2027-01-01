@@ -60,6 +60,15 @@ export function together(hints: Hint[]): { keys: string[]; what: string }[] {
   const out: { keys: string[]; what: string }[] = [], pair = (k: string) => k.split(' ').length === 2;
   for (const [key, what] of hints) { const o = pair(key) && out.find(q => q.what === what && pair(q.keys[0])); if (o) o.keys.push(key); else out.push({ keys: [key], what }); } return out;
 }
+/** What goes first when there is no room for all: what is the same for every machine, or can be found again without its key. */
+const LATER = ['6', 'Right-click', 'Tab', 'K', 'Shift', '5', 'Click', '1 2 3 4'];
+/** The few keys worth showing all the time: what this machine can do now, without what every machine has and without the gears, which stand beside the speed. In the order they came in. */
+export function atHand(hints: Hint[], most = 6): { keys: string[]; what: string }[] {
+  const all = together(hints.filter(([k, what]) => k !== 'L' && k !== '⌫' && !(k === 'Q E' && /^(gear |take over)/.test(what)))), late = (o: { keys: string[] }) => LATER.indexOf(o.keys[0]);
+  while (all.length > most) { const l = all.map(late).filter(i => i >= 0); all.splice(l.length ? all.findIndex(o => late(o) === Math.min(...l)) : all.length - 1, 1); } return all;
+}
+/** Keys that work with any machine on the move. */
+export const ALWAYS: Hint[] = [['M', 'map'], ['I', 'readouts'], ['P', 'picture'], ['N', 'afternoon, dusk'], ['Space', 'back to bench']];
 /** True when an engine that should turn cannot, because the clutches now join shafts that disagree. */
 export const seized = (sim: Sim) => {
   let D = sim.drive!; if (sim.closing.size) { const was = D; D = new Drive(sim.m!); for (const [k, v] of was.clutches) D.clutches.set(k, v || sim.closing.has(k)); D.solid = new Set([...was.solid, ...sim.closing.keys()]); for (const [k, v] of was.gears) D.gears.set(k, v); D.rebuild(); }

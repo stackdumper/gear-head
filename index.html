@@ -4,13 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gearhead</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23ffc22e' stroke='%231d2a33' stroke-width='2' d='M13 2h6v4l3 1 3-3 4 4-3 3 1 3h4v6h-4l-1 3 3 3-4 4-3-3-3 1v4h-6v-4l-3-1-3 3-4-4 3-3-1-3H1v-6h4l1-3-3-3 4-4 3 3 3-1z'/><circle cx='16' cy='17' r='4.5' fill='%231d2a33'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%23ff6a1a' stroke='%23191a1c' stroke-width='2' d='M13 2h6v4l3 1 3-3 4 4-3 3 1 3h4v6h-4l-1 3 3 3-4 4-3-3-3 1v4h-6v-4l-3-1-3 3-4-4 3-3-1-3H1v-6h4l1-3-3-3 4-4 3 3 3-1z'/><circle cx='16' cy='17' r='4.5' fill='%23191a1c'/></svg>">
 <style>
-#hello { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: linear-gradient(#5fa9e4, #cfeaf6 55%, #9cc25f 55.2%, #7fb046); pointer-events: none; transition: opacity .5s; }
+#hello { position: fixed; inset: 0; z-index: 9; display: grid; place-items: center; background: #e5e2da; color: #191a1c; pointer-events: none; transition: opacity .4s; }
 #hello.gone { opacity: 0; }
-#hello svg { width: 92px; animation: hello 5s linear infinite; }
+#hello div { display: grid; grid-template-columns: 74px 1fr; align-items: center; gap: 4px 16px; padding: 18px 26px 20px 20px; border-radius: 8px; background: #1d1e20; color: #f4f1e8; font: 600 22px/1.1 ui-monospace, Menlo, Consolas, monospace; }
+#hello svg { grid-row: span 2; width: 74px; animation: hello 6s linear infinite; }
+#hello b { align-self: end; font-weight: 600; letter-spacing: -.02em; }
+#hello i { align-self: start; width: 148px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(90deg, transparent 0 8px, #1d1e20 8px 10px), linear-gradient(90deg, #ff6a1a 30px, #3b3c3f 0); background-size: 100% 100%, 178px 100%; animation: wait 1.6s steps(15) infinite; }
 @keyframes hello { to { transform: rotate(1turn); } }
+@keyframes wait { from { background-position: 0 0, -30px 0; } to { background-position: 0 0, 148px 0; } }
+@media (prefers-reduced-motion: reduce) { #hello svg, #hello i { animation: none; } }
 </style>
 </head>
-<body><div id="hello" aria-hidden="true"><svg viewBox="0 0 32 32"><path fill="#ffc22e" stroke="#1d2a33" stroke-width="1.6" d="M13 2h6v4l3 1 3-3 4 4-3 3 1 3h4v6h-4l-1 3 3 3-4 4-3-3-3 1v4h-6v-4l-3-1-3 3-4-4 3-3-1-3H1v-6h4l1-3-3-3 4-4 3 3 3-1z"/><circle cx="16" cy="17" r="4.5" fill="#cfeaf6" stroke="#1d2a33" stroke-width="1.6"/></svg></div><div id="app"></div><script type="module" src="/src/main.ts"></script></body>
+<body><div id="hello" role="status"><div><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="#ff6a1a" d="M13 2h6v4l3 1 3-3 4 4-3 3 1 3h4v6h-4l-1 3 3 3-4 4-3-3-3 1v4h-6v-4l-3-1-3 3-4-4 3-3-1-3H1v-6h4l1-3-3-3 4-4 3 3 3-1z"/><circle cx="16" cy="17" r="4.5" fill="#1d1e20"/></svg><b>Gearhead</b><i title="Loading"></i></div></div><div id="app"></div><script type="module" src="/src/main.ts"></script></body>
 </html>

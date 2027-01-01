@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp } from './math.ts';
 import type { Bond, Strain } from './strain.ts';
 import { WARN } from './strain.ts';
-import { h } from './ui.ts';
+import { h } from './panel.ts';
 
 /** From little to all it can take, with more steps at the low end, where most parts are. It gets darker all the way, so it reads without telling red from green. */
 const SCALE = ([[0, '#edf2f4'], [0.25, '#f3e7ae'], [0.5, '#f0bf27'], [0.75, '#d65f15'], [1, '#7d0910']] as [number, string][]).map(([at, c]): [number, THREE.Color] => [at, new THREE.Color(c)]);
@@ -15,7 +15,7 @@ const NAMES: Record<Bond['kind'], string> = { stud: 'joint', teeth: 'gear teeth'
 export class StrainView {
   /** The whole machine in strain colours, and not only what is close to breaking. */
   all = false;
-  tag = h('div', { className: 'tag [&.near]:bg-strain', hidden: true }); private big = h('b', {}); private small = h('span', {});
+  tag = h('div', { className: 'tag', hidden: true }); private big = h('b', {}); private small = h('span', {});
   who: Int32Array = new Int32Array(0); dye: Float32Array = new Float32Array(0); private level = new Map<number, number>(); private uids: number[] = []; private C = new THREE.Color(); private P = new THREE.Vector3(); private top: { bond: Bond; load: number } | null = null; private due = 0;
   constructor(root: HTMLElement) { this.tag.append(this.small, this.big); root.append(this.tag); }
   /** Which part each of these drawn pieces belongs to. Gives back the colours to put over them. */
